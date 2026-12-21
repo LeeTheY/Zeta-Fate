@@ -271,10 +271,13 @@ export function buildCharacterSaju(params: {
     weakElement: weak,
     archetypeTitle: `${stemInfo.title} · ${domMeta.archetype}`,
     summary: kwPreview
-      ? `'${kwPreview}' 설정에서 ${domMeta.ko}(${domMeta.hanja}) 기운이 강하게 읽히는 ${dayP.label} 기질 명식입니다.`
-      : `${safeName}의 세계관과 서사에서 ${domMeta.ko}(${domMeta.hanja}) 기운이 중심을 잡는 ${dayP.label} 기질 명식입니다.`,
+      ? `${kwPreview} 설정에서 ${domMeta.plainName} 성향이 뚜렷하게 나타나요.`
+      : `${safeName}의 행동과 분위기에서 ${domMeta.plainName} 성향이 읽혀요.`,
+    personalityTags: domMeta.tags,
+    bestMatchDesc: domMeta.bestMatch,
+    dopamineMatchDesc: domMeta.dopamineMatch,
     source: 'trait_inferred',
     matchedKeywords: matchedKeywords.slice(0, 6),
-    birthLabel: parsedAge ? `추정 ${parsedAge}세 · 기질 추론` : '생일 미기재 · 기질 추론',
+    birthLabel: parsedAge ? `${parsedAge}세 · 기질 분석` : '기질 분석',
   };
 }

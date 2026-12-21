@@ -31,11 +31,8 @@ export interface Pillar {
   branchElement: ElementKey;
   yinYang: YinYang;
   animal: string;
-  /** 예: "갑자(甲子)" */
   label: string;
-  /** 예: "갑목" */
   dayMasterLabel: string;
-  /** 일간 기준 천간 십신 */
   tenGod?: TenGodInfo;
 }
 
@@ -52,6 +49,9 @@ export interface SajuProfile {
   weakElement: ElementKey;
   archetypeTitle: string;
   summary: string;
+  personalityTags: string[];
+  bestMatchDesc: string;
+  dopamineMatchDesc: string;
   source: SajuSource;
   matchedKeywords?: string[];
   birthLabel?: string;
@@ -62,7 +62,6 @@ export interface UserBirthInput {
   year: number;
   month: number;
   day: number;
-  /** 0~23시, 모르면 null */
   hour: number | null;
 }
 
@@ -106,11 +105,18 @@ export interface CompatibilityQA {
   answer: string;
 }
 
+export interface ScoreBreakdownItem {
+  label: string;
+  delta: number;
+  reason: string;
+}
+
 export interface CompatibilityResult {
   score: number;
   grade: string;
   headline: string;
   relationType: string;
+  plainRelationType: string;
   elementSynergy: string;
   flowType: ElementFlowType;
   tenGodToPartner: TenGodInfo;
@@ -121,12 +127,17 @@ export interface CompatibilityResult {
     tension: number;
     longevity: number;
   };
+  scoreBreakdown: ScoreBreakdownItem[];
   chemistryPoints: string[];
   cautionPoints: string[];
   tips: string[];
   qaItems: CompatibilityQA[];
-  /** 다인 플롯 캐릭터×캐릭터 비교 시 유저 개입 지시문 */
   trianglePrompt?: string;
+}
+
+export interface ScenarioScene {
+  narration: string;
+  speech: string;
 }
 
 export interface ChatPromptSuggestion {
@@ -134,6 +145,7 @@ export interface ChatPromptSuggestion {
   label: string;
   tag: string;
   text: string;
+  scenes: ScenarioScene[];
 }
 
 export interface FateCard {
@@ -149,11 +161,13 @@ export interface DailyFortuneResult {
   dateLabel: string;
   todayPillar: Pillar;
   relationKeyword: string;
+  conditionTemp: number;
   loveScore: number;
   talkScore: number;
   twistScore: number;
   summary: string;
   luckyColor: { name: string; hex: string };
+  goodKeywords: string[];
   luckyKeyword: string;
   avoidAction: string;
   prompts: ChatPromptSuggestion[];

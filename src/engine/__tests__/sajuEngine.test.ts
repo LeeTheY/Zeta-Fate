@@ -13,6 +13,8 @@ import {
 import { buildCharacterSaju, parseAgeFromText, parseBirthFromText } from '../traitMapper';
 import { evaluateCompatibility } from '../compatibility';
 import { generateDailyFortune } from '../promptGenerator';
+import { APPROACH_OPTIONS, simulateCharacterReaction } from '../reactionSimulator';
+import { josa } from '../../shared/korean';
 
 describe('Saju Manse Engine (Real Calendar & Boundary Hardening)', () => {
   it('matches known reference dates (1900-01-01 갑술, 2024-01-01 계묘·갑자·갑자)', () => {
@@ -154,6 +156,9 @@ describe('Compatibility (All 5x5 Element Matrix & Pair Mode) & Fate Cards', () =
         weakElement: ELEMENT_ORDER[(idx + 2) % 5],
         archetypeTitle: el,
         summary: el,
+        personalityTags: ['태그1', '태그2'],
+        bestMatchDesc: '잘 맞는 유형',
+        dopamineMatchDesc: '도파민 유형',
         source: 'user_birth' as const,
       };
     });
@@ -168,6 +173,8 @@ describe('Compatibility (All 5x5 Element Matrix & Pair Mode) & Fate Cards', () =
         expect(res.subScores.tension).toBeGreaterThanOrEqual(45);
         expect(res.subScores.longevity).toBeGreaterThanOrEqual(45);
         expect(res.qaItems).toHaveLength(4);
+        expect(res.scoreBreakdown.length).toBeGreaterThanOrEqual(2);
+        expect(res.plainRelationType).toBeTruthy();
         expect(res.tenGodToPartner.name).toBeTruthy();
         expect(res.tenGodToSelf.name).toBeTruthy();
         expect(res.trianglePrompt).toContain('캐릭터A');
@@ -196,11 +203,33 @@ describe('Compatibility (All 5x5 Element Matrix & Pair Mode) & Fate Cards', () =
     const metalDaily = generateDailyFortune({ user, character: metalChar, characterName: '서도혁', date });
 
     expect(woodDaily.prompts).toHaveLength(3);
+    expect(woodDaily.prompts[0].scenes.length).toBeGreaterThanOrEqual(3);
+    expect(woodDaily.goodKeywords).toHaveLength(2);
+    expect(woodDaily.conditionTemp).toBeGreaterThanOrEqual(55);
     expect(woodDaily.fateCards).toHaveLength(3);
     expect(new Set(woodDaily.fateCards.map((c) => c.id)).size).toBe(3);
     expect(woodDaily.luckyColor.hex).toMatch(/^#/);
     expect(woodDaily.prompts[0].text).not.toBe(
       metalDaily.prompts[0].text.replaceAll('서도혁', '이중원')
     );
+  });
+
+  it('inflects Korean postpositions (josa) naturally without parenthetical AI artifacts', () => {
+    expect(josa('서도혁', '와/과')).toBe('서도혁과');
+    expect(josa('아르베시아', '와/과')).toBe('아르베시아와');
+    expect(josa('이중원', '은/는')).toBe('이중원은');
+    expect(josa('유진', '으로/로')).toBe('유진으로');
+    expect(josa('카엘', '으로/로')).toBe('카엘로');
+  });
+
+  it('simulates all 5x4 (20) element x approach conversation reactions cleanly', () => {
+    for (const el of ELEMENT_ORDER) {
+      for (const opt of APPROACH_OPTIONS) {
+        const res = simulateCharacterReaction(el, '서도혁', opt.key);
+        expect(res.reactionSummary.length).toBeGreaterThan(5);
+        expect(res.innerMonologue.length).toBeGreaterThan(5);
+        expect(res.suggestedLine).toContain('서도혁');
+      }
+    }
   });
 });

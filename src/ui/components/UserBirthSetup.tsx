@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Sparkles } from 'lucide-react';
 import type { UserBirthInput } from '../../shared/types';
 import { isValidSolarDate } from '../../engine/manse';
+import { ZetaSajuLogo } from './SajuIcons';
 
 interface Props {
   initial?: UserBirthInput | null;
@@ -59,68 +59,66 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
   };
 
   return (
-    <div className="rounded-xl border border-white/10 bg-[#212122] p-5 shadow-lg">
-      <div className="mb-4 flex items-center gap-2.5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#6728ff]/20 text-[#a78bfa]">
-          <Sparkles className="h-5 w-5" />
-        </div>
+    <div className="rounded-xl border border-white/[0.07] bg-[#1E1E20] p-5">
+      <div className="mb-5 flex items-center gap-3">
+        <ZetaSajuLogo className="h-9 w-9 shrink-0" />
         <div>
-          <h2 className="text-base font-bold text-white">내 사주 정보 설정</h2>
-          <p className="text-xs text-white/60">
-            최초 1회만 입력하면 모든 제타 캐릭터와 궁합을 바로 볼 수 있어요.
+          <h2 className="text-base font-bold text-white">내 생년월일 설정</h2>
+          <p className="text-xs text-[#A1A1AA]">
+            한 번만 입력하면 제타 캐릭터와 궁합이 자동으로 열립니다.
           </p>
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-3.5">
+      <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="mb-1 block text-xs font-medium text-white/75">닉네임</label>
+          <label className="mb-1.5 block text-xs font-medium text-[#D4D4D8]">닉네임</label>
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={14}
             placeholder="예: 유진"
-            className="w-full rounded-md border border-white/10 bg-[#151516] px-3 py-2 text-sm text-white outline-none focus:border-[#6728ff]"
+            className="w-full rounded-md border border-white/10 bg-[#151516] px-3 py-2 text-sm text-white outline-none focus:border-white/40"
           />
         </div>
 
         <div className="grid grid-cols-3 gap-2">
           <div>
-            <label className="mb-1 block text-xs font-medium text-white/75">양력 연도</label>
+            <label className="mb-1.5 block text-xs font-medium text-[#D4D4D8]">양력 연도</label>
             <input
               type="number"
               value={year}
               onChange={(e) => setYear(e.target.value)}
-              className="w-full rounded-md border border-white/10 bg-[#151516] px-3 py-2 text-sm text-white outline-none focus:border-[#6728ff]"
+              className="w-full rounded-md border border-white/10 bg-[#151516] px-3 py-2 text-sm text-white outline-none focus:border-white/40"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-white/75">월</label>
+            <label className="mb-1.5 block text-xs font-medium text-[#D4D4D8]">월</label>
             <input
               type="number"
               value={month}
               onChange={(e) => setMonth(e.target.value)}
-              className="w-full rounded-md border border-white/10 bg-[#151516] px-3 py-2 text-sm text-white outline-none focus:border-[#6728ff]"
+              className="w-full rounded-md border border-white/10 bg-[#151516] px-3 py-2 text-sm text-white outline-none focus:border-white/40"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-white/75">일</label>
+            <label className="mb-1.5 block text-xs font-medium text-[#D4D4D8]">일</label>
             <input
               type="number"
               value={day}
               onChange={(e) => setDay(e.target.value)}
-              className="w-full rounded-md border border-white/10 bg-[#151516] px-3 py-2 text-sm text-white outline-none focus:border-[#6728ff]"
+              className="w-full rounded-md border border-white/10 bg-[#151516] px-3 py-2 text-sm text-white outline-none focus:border-white/40"
             />
           </div>
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-white/75">태어난 시간 (선택)</label>
+          <label className="mb-1.5 block text-xs font-medium text-[#D4D4D8]">태어난 시간 (선택)</label>
           <select
             value={hourStr}
             onChange={(e) => setHourStr(e.target.value)}
-            className="w-full rounded-md border border-white/10 bg-[#151516] px-3 py-2 text-sm text-white outline-none focus:border-[#6728ff]"
+            className="w-full rounded-md border border-white/10 bg-[#151516] px-3 py-2 text-sm text-white outline-none focus:border-white/40"
           >
             {HOUR_OPTIONS.map((opt) => (
               <option key={opt.label} value={opt.value}>
@@ -130,23 +128,23 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
           </select>
         </div>
 
-        {error && <p className="text-xs text-rose-400">{error}</p>}
+        {error && <p className="text-xs text-[#E59492]">{error}</p>}
 
         <div className="flex gap-2 pt-1">
           {onCancel && (
             <button
               type="button"
               onClick={onCancel}
-              className="flex-1 rounded-md border border-white/10 bg-[#2d2d2f] py-2.5 text-sm font-medium text-white/75 hover:bg-[#38383b]"
+              className="flex-1 rounded-md bg-[#2A2A2E] py-2.5 text-sm font-medium text-[#D4D4D8] hover:bg-[#343439]"
             >
               취소
             </button>
           )}
           <button
             type="submit"
-            className="flex-1 rounded-md bg-[#6728ff] py-2.5 text-sm font-bold text-white shadow-md transition hover:bg-[#5220cc]"
+            className="flex-1 rounded-md bg-[#6728ff] py-2.5 text-sm font-semibold text-white transition hover:bg-[#5A22E0]"
           >
-            내 사주 저장하기
+            저장하고 시작하기
           </button>
         </div>
       </form>
