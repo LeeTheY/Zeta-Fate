@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { ElementFlowType, ElementKey, SajuProfile } from '../../shared/types';
 import { ELEMENT_META, ELEMENT_ORDER } from '../../engine/manse';
+import { ElementEmblem } from './SajuIcons';
 
 interface Props {
   selfName: string;
@@ -8,212 +9,270 @@ interface Props {
   selfSaju: SajuProfile;
   partnerSaju: SajuProfile;
   flowType: ElementFlowType;
+  plainMode: boolean;
 }
 
-const NODE_COORDS: Record<ElementKey, { x: number; y: number }> = {
-  wood: { x: 130, y: 28 },
-  fire: { x: 222, y: 94 },
-  earth: { x: 187, y: 196 },
-  metal: { x: 73, y: 196 },
-  water: { x: 38, y: 94 },
+const GENERATES: Record<ElementKey, ElementKey> = {
+  wood: 'fire',
+  fire: 'earth',
+  earth: 'metal',
+  metal: 'water',
+  water: 'wood',
 };
 
-const GENERATE_EDGES: Array<[ElementKey, ElementKey]> = [
-  ['wood', 'fire'],
-  ['fire', 'earth'],
-  ['earth', 'metal'],
-  ['metal', 'water'],
-  ['water', 'wood'],
-];
+const CONTROLS: Record<ElementKey, ElementKey> = {
+  wood: 'earth',
+  earth: 'water',
+  water: 'fire',
+  fire: 'metal',
+  metal: 'wood',
+};
 
-const CONTROL_EDGES: Array<[ElementKey, ElementKey]> = [
-  ['wood', 'earth'],
-  ['earth', 'water'],
-  ['water', 'fire'],
-  ['fire', 'metal'],
-  ['metal', 'wood'],
-];
+const NODE_COORDS: Record<ElementKey, { x: number; y: number }> = {
+  wood: { x: 130, y: 30 },
+  fire: { x: 220, y: 95 },
+  earth: { x: 185, y: 194 },
+  metal: { x: 75, y: 194 },
+  water: { x: 40, y: 95 },
+};
 
 export const FiveElementsPentagon: React.FC<Props> = ({
   selfName,
   partnerName,
   selfSaju,
   partnerSaju,
-  flowType,
+  plainMode,
 }) => {
   const selfEl = selfSaju.dayMaster.stemElement;
   const partnerEl = partnerSaju.dayMaster.stemElement;
+  const [viewMode, setViewMode] = useState<'balance' | 'cycle'>('balance');
   const [focusedEl, setFocusedEl] = useState<ElementKey>(partnerEl);
 
-  const isControl = flowType === 'a_controls_b' || flowType === 'b_controls_a';
-  const fromEl =
-    flowType === 'b_generates_a' || flowType === 'b_controls_a' ? partnerEl : selfEl;
-  const toEl =
-    flowType === 'b_generates_a' || flowType === 'b_controls_a' ? selfEl : partnerEl;
-
-  const fromPt = NODE_COORDS[fromEl];
-  const toPt = NODE_COORDS[toEl];
-  const activeColor = isControl ? '#F87171' : '#A78BFA';
-
   const focusedMeta = ELEMENT_META[focusedEl];
+  const generatesTarget = GENERATES[focusedEl];
+  const controlsTarget = CONTROLS[focusedEl];
+
+  const maxCount = Math.max(
+    3,
+    ...ELEMENT_ORDER.map((e) => Math.max(selfSaju.elementCounts[e], partnerSaju.elementCounts[e]))
+  );
 
   return (
-    <div className="rounded-xl bg-[#151516] p-3.5">
-      <div className="mb-2 flex items-center justify-between">
-        <span className="text-xs font-semibold text-white">오행 기운 관계도</span>
-        <span className="text-[11px] text-white/50">오행을 눌러 상세 보기</span>
+    <div className="space-y-3">
+      {/* 헤더 + 뷰 전환 */}
+      <div className="flex items-center justify-between">
+        <h3 className="text-[13px] font-bold text-white">기운 밸런스</h3>
+        <div className="flex rounded-md bg-[#121214] p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setViewMode('balance')}
+            className={`rounded px-2 py-1 font-medium transition ${
+              viewMode === 'balance' ? 'bg-[#28282E] text-white' : 'text-[#71717A] hover:text-white'
+            }`}
+          >
+            비교 바
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('cycle')}
+            className={`rounded px-2 py-1 font-medium transition ${
+              viewMode === 'cycle' ? 'bg-[#28282E] text-white' : 'text-[#71717A] hover:text-white'
+            }`}
+          >
+            관계도
+          </button>
+        </div>
       </div>
 
-      <div className="flex justify-center">
-        <svg viewBox="0 0 260 232" className="h-[205px] w-[240px]" role="img" aria-label="오행 상생 상극 관계도">
-          <defs>
-            <marker
-              id="energy-arrow"
-              viewBox="0 0 10 10"
-              refX="7"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill={activeColor} />
-            </marker>
-          </defs>
-
-          {/* 내부 상극 별 가이드선 */}
-          {CONTROL_EDGES.map(([a, b]) => (
-            <line
-              key={`c-${a}-${b}`}
-              x1={NODE_COORDS[a].x}
-              y1={NODE_COORDS[a].y}
-              x2={NODE_COORDS[b].x}
-              y2={NODE_COORDS[b].y}
-              stroke="rgba(255,255,255,0.06)"
-              strokeWidth="1"
-              strokeDasharray="3 3"
-            />
-          ))}
-
-          {/* 외곽 상생 오각형 가이드선 */}
-          {GENERATE_EDGES.map(([a, b]) => (
-            <line
-              key={`g-${a}-${b}`}
-              x1={NODE_COORDS[a].x}
-              y1={NODE_COORDS[a].y}
-              x2={NODE_COORDS[b].x}
-              y2={NODE_COORDS[b].y}
-              stroke="rgba(255,255,255,0.14)"
-              strokeWidth="1.25"
-            />
-          ))}
-
-          {/* 두 사람의 기운 연결 에너지 라인 */}
-          {selfEl !== partnerEl && (
-            <line
-              x1={fromPt.x}
-              y1={fromPt.y}
-              x2={toPt.x}
-              y2={toPt.y}
-              stroke={activeColor}
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              markerEnd="url(#energy-arrow)"
-              className="animate-energy-flow"
-            />
-          )}
-
-          {/* 5행 인터랙티브 노드 */}
+      {viewMode === 'balance' ? (
+        /* 대칭 밸런스 바 (나 vs 캐릭터) */
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between px-1 text-[10px] text-[#71717A]">
+            <span>{selfName}</span>
+            <span>기운 선택</span>
+            <span>{partnerName}</span>
+          </div>
           {ELEMENT_ORDER.map((el) => {
-            const { x, y } = NODE_COORDS[el];
             const meta = ELEMENT_META[el];
-            const isSelf = el === selfEl;
-            const isPartner = el === partnerEl;
-            const isFocused = el === focusedEl;
+            const uCnt = selfSaju.elementCounts[el];
+            const pCnt = partnerSaju.elementCounts[el];
+            const isSelected = el === focusedEl;
+            const label = plainMode ? meta.plainName.split(' · ')[0] : `${meta.ko}(${meta.hanja})`;
 
             return (
-              <g
+              <button
                 key={el}
-                transform={`translate(${x}, ${y})`}
+                type="button"
                 onClick={() => setFocusedEl(el)}
-                className="cursor-pointer"
+                className={`grid w-full grid-cols-[1fr_72px_1fr] items-center gap-2 rounded-lg px-2 py-2 transition ${
+                  isSelected
+                    ? 'bg-[#26262A] ring-1 ring-white/15'
+                    : 'bg-[#151516]/60 hover:bg-[#232326]'
+                }`}
               >
-                {(isSelf || isPartner) && (
-                  <circle
-                    r="23"
-                    fill="none"
-                    stroke={isSelf && isPartner ? '#E5C158' : isSelf ? '#6728FF' : meta.color}
-                    strokeWidth="2"
-                    strokeOpacity="0.9"
-                  />
-                )}
-                <circle
-                  r="18"
-                  fill={isFocused ? '#28282b' : '#212122'}
-                  stroke={isFocused ? meta.color : 'rgba(255,255,255,0.16)'}
-                  strokeWidth={isFocused ? '2' : '1.25'}
-                />
-                <text
-                  y="-1"
-                  textAnchor="middle"
-                  fill={meta.color}
-                  fontSize="12"
-                  fontWeight="700"
-                >
-                  {meta.hanja}
-                </text>
-                <text
-                  y="11"
-                  textAnchor="middle"
-                  fill="rgba(255,255,255,0.75)"
-                  fontSize="9"
-                  fontWeight="600"
-                >
-                  {meta.ko}
-                </text>
-
-                {/* 나 / 캐릭터 라벨 */}
-                {(isSelf || isPartner) && (
-                  <g transform="translate(0, 29)">
-                    <rect
-                      x="-26"
-                      y="-8"
-                      width="52"
-                      height="15"
-                      rx="7.5"
-                      fill={isSelf && isPartner ? '#E5C158' : isSelf ? '#6728FF' : '#3E3E41'}
+                {/* 왼쪽: 나 */}
+                <div className="flex items-center justify-end gap-2">
+                  <span className="tabular-nums text-[11px] text-[#A1A1AA]">{uCnt}</span>
+                  <div className="h-1.5 w-full max-w-[92px] overflow-hidden rounded-full bg-white/[0.06]">
+                    <div
+                      className="ml-auto h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${Math.max(uCnt > 0 ? 18 : 0, (uCnt / maxCount) * 100)}%`,
+                        backgroundColor: '#A1A1AA',
+                      }}
                     />
-                    <text
-                      y="2.5"
-                      textAnchor="middle"
-                      fill={isSelf && isPartner ? '#151516' : '#FFFFFF'}
-                      fontSize="8.5"
-                      fontWeight="700"
-                    >
-                      {isSelf && isPartner
-                        ? '공명'
-                        : isSelf
-                        ? selfName.slice(0, 4)
-                        : partnerName.slice(0, 4)}
-                    </text>
-                  </g>
-                )}
-              </g>
+                  </div>
+                </div>
+
+                {/* 중앙: 오행 라벨 */}
+                <div className="flex items-center justify-center gap-1">
+                  <ElementEmblem element={el} className="h-3.5 w-3.5 shrink-0" />
+                  <span
+                    className="text-[11px] font-semibold"
+                    style={{ color: isSelected ? meta.color : '#E4E4E7' }}
+                  >
+                    {label}
+                  </span>
+                </div>
+
+                {/* 오른쪽: 캐릭터 */}
+                <div className="flex items-center gap-2">
+                  <div className="h-1.5 w-full max-w-[92px] overflow-hidden rounded-full bg-white/[0.06]">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${Math.max(pCnt > 0 ? 18 : 0, (pCnt / maxCount) * 100)}%`,
+                        backgroundColor: meta.color,
+                      }}
+                    />
+                  </div>
+                  <span className="tabular-nums text-[11px] text-[#A1A1AA]">{pCnt}</span>
+                </div>
+              </button>
             );
           })}
-        </svg>
-      </div>
+        </div>
+      ) : (
+        /* 미니멀 인터랙티브 순환 관계도 (네온 제거, 클릭한 기운의 상생/상극만 점등) */
+        <div className="flex flex-col items-center rounded-lg bg-[#151516] py-3">
+          <svg viewBox="0 0 260 228" className="h-[196px] w-[236px]" role="img" aria-label="오행 상호작용 관계도">
+            <defs>
+              <marker id="gen-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#5FB38E" />
+              </marker>
+              <marker id="ctrl-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#D97775" />
+              </marker>
+            </defs>
 
-      {/* 클릭된 오행 상세 인라인 드로어 */}
-      <div className="mt-2 rounded-lg bg-[#212122] px-3 py-2.5 text-xs">
-        <div className="flex items-center justify-between">
-          <span className="font-bold" style={{ color: focusedMeta.color }}>
-            {focusedMeta.ko}({focusedMeta.hanja}) · {focusedMeta.trait.split('·').slice(0, 2).join(' · ')}
+            {/* 외곽 얇은 원형 가이드 */}
+            <circle cx="130" cy="120" r="88" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
+
+            {/* 선택한 오행 -> 돕는(상생) 화살표 */}
+            <line
+              x1={NODE_COORDS[focusedEl].x}
+              y1={NODE_COORDS[focusedEl].y}
+              x2={NODE_COORDS[generatesTarget].x}
+              y2={NODE_COORDS[generatesTarget].y}
+              stroke="#5FB38E"
+              strokeWidth="1.75"
+              strokeOpacity="0.85"
+              markerEnd="url(#gen-arrow)"
+            />
+
+            {/* 선택한 오행 -> 긴장(상극) 점선 화살표 */}
+            <line
+              x1={NODE_COORDS[focusedEl].x}
+              y1={NODE_COORDS[focusedEl].y}
+              x2={NODE_COORDS[controlsTarget].x}
+              y2={NODE_COORDS[controlsTarget].y}
+              stroke="#D97775"
+              strokeWidth="1.5"
+              strokeDasharray="4 4"
+              strokeOpacity="0.75"
+              markerEnd="url(#ctrl-arrow)"
+            />
+
+            {ELEMENT_ORDER.map((el) => {
+              const { x, y } = NODE_COORDS[el];
+              const meta = ELEMENT_META[el];
+              const isSelf = el === selfEl;
+              const isPartner = el === partnerEl;
+              const isFocused = el === focusedEl;
+
+              return (
+                <g
+                  key={el}
+                  transform={`translate(${x}, ${y})`}
+                  onClick={() => setFocusedEl(el)}
+                  className="cursor-pointer"
+                >
+                  <circle
+                    r={isFocused ? '20' : '17'}
+                    fill={isFocused ? '#28282D' : '#1E1E20'}
+                    stroke={isFocused ? meta.color : isSelf || isPartner ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.1)'}
+                    strokeWidth={isFocused ? '2' : '1.25'}
+                  />
+                  <text
+                    y="4"
+                    textAnchor="middle"
+                    fill={isFocused ? meta.color : '#E4E4E7'}
+                    fontSize="11"
+                    fontWeight="700"
+                  >
+                    {plainMode ? meta.plainName.split(' · ')[0] : meta.hanja}
+                  </text>
+                  {(isSelf || isPartner) && (
+                    <text
+                      y="30"
+                      textAnchor="middle"
+                      fill="#A1A1AA"
+                      fontSize="9"
+                      fontWeight="600"
+                    >
+                      {isSelf && isPartner ? '둘 다' : isSelf ? selfName.slice(0, 4) : partnerName.slice(0, 4)}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+          <div className="flex items-center gap-4 text-[10px] text-[#A1A1AA]">
+            <span className="flex items-center gap-1.5">
+              <span className="h-0.5 w-3 bg-[#5FB38E]" />
+              키워주는 기운 ({ELEMENT_META[generatesTarget].ko})
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-0.5 w-3 border-t border-dashed border-[#D97775]" />
+              긴장 주는 기운 ({ELEMENT_META[controlsTarget].ko})
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* 선택된 오행 실전 설명 + 제타 대화 팁 */}
+      <div className="rounded-xl bg-[#121214] px-3.5 py-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[13px] font-bold" style={{ color: focusedMeta.color }}>
+            {plainMode
+              ? focusedMeta.plainName
+              : `${focusedMeta.ko}(${focusedMeta.hanja}) · ${focusedMeta.plainName}`}
           </span>
-          <span className="tabular-nums text-[11px] text-white/55">
-            {selfName} {selfSaju.elementCounts[focusedEl]} · {partnerName} {partnerSaju.elementCounts[focusedEl]}
+          <span className="text-[11px] text-[#71717A]">
+            {focusedEl === selfEl && focusedEl === partnerEl
+              ? '공통 핵심'
+              : focusedEl === selfEl
+              ? `${selfName} 핵심`
+              : focusedEl === partnerEl
+              ? `${partnerName} 핵심`
+              : '보조 기운'}
           </span>
         </div>
-        <p className="mt-1 text-[11px] leading-relaxed text-white/70">{focusedMeta.detailDesc}</p>
+        <p className="mt-1.5 text-[13px] leading-[1.65] text-[#E4E4E7]">{focusedMeta.detailDesc}</p>
+        <p className="mt-2 border-t border-white/[0.07] pt-2 text-[12.5px] leading-[1.65] text-[#A1A1AA]">
+          <strong className="font-semibold text-white">대화 팁 · </strong>
+          {focusedMeta.chatTip}
+        </p>
       </div>
     </div>
   );

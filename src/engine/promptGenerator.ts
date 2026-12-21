@@ -4,158 +4,228 @@ import type {
   ElementKey,
   FateCard,
   SajuProfile,
+  ScenarioScene,
 } from '../shared/types';
+import { josa } from '../shared/korean';
 import { ELEMENT_META, getTodayPillar } from './manse';
 import { hashString } from './traitMapper';
 
-const DAILY_RELATIONS: Record<
+const DAILY_WEATHER: Record<
   ElementKey,
   {
     keyword: string;
     desc: string;
     luckyColor: { name: string; hex: string };
-    luckyKeyword: string;
+    goodKeywords: [string, string];
     avoidAction: string;
   }
 > = {
   wood: {
-    keyword: '청풍 생기(生氣) · 새로운 전개운',
-    desc: '어색함이 풀리고 새로운 에피소드가 자연스럽게 시작되는 날입니다.',
-    luckyColor: { name: '에메랄드 민트', hex: '#34D399' },
-    luckyKeyword: '먼저 건네는 작은 호의',
-    avoidAction: '속마음을 숨긴 채 지나치게 거리 두기',
+    keyword: '가벼운 장난으로 거리 좁히기 좋은 날',
+    desc: '무거운 진담보다 일상적인 투정이나 산책 제안에 상대가 훨씬 편하게 반응해요.',
+    luckyColor: { name: '세이지 민트', hex: '#34D399' },
+    goodKeywords: ['일상 안부', '가벼운 외출 제안'],
+    avoidAction: '혼자 넘겨짚고 거리 두기',
   },
   fire: {
-    keyword: '홍염 도화(桃花) · 설렘 폭발운',
-    desc: '감정 표현이 과감해지고 사소한 눈맞춤에도 텐션이 급상승하는 날입니다.',
-    luckyColor: { name: '크림슨 로즈', hex: '#F87171' },
-    luckyKeyword: '눈맞춤과 직설적인 칭찬',
-    avoidAction: '괜한 자존심으로 무관심한 척하기',
+    keyword: '돌려 말하지 않는 직구가 통하는 날',
+    desc: '애매하게 떠보면 답답해해요. 좋으면 좋다, 서운하면 서운하다 바로 말할수록 텐션이 살아요.',
+    luckyColor: { name: '코랄 로즈', hex: '#FB7185' },
+    goodKeywords: ['솔직한 직구 칭찬', '가까운 눈맞춤'],
+    avoidAction: '관심 없는 척 시큰둥하게 굴기',
   },
   earth: {
-    keyword: '안정 신뢰(信賴) · 속마음 공유운',
-    desc: '가벼운 농담보다 진솔한 비밀 이야기가 관계를 깊게 만드는 날입니다.',
-    luckyColor: { name: '앤티크 골드', hex: '#E5C158' },
-    luckyKeyword: '조용한 공간에서의 진심 토크',
-    avoidAction: '상대의 진지한 말을 장난으로 넘기기',
+    keyword: '단둘이 조용히 속마음 터놓기 좋은 날',
+    desc: '소란스러운 상황보다 둘만 있는 조용한 자리에서 묵직한 신뢰와 호감이 쌓여요.',
+    luckyColor: { name: '웜 앰버', hex: '#FBBF24' },
+    goodKeywords: ['고민 털어놓기', '작은 부탁하기'],
+    avoidAction: '진지한 얘기를 농담으로 받아치기',
   },
   metal: {
-    keyword: '서늘한 긴장(緊張) · 밀당 승부운',
-    desc: '묘한 신경전과 자존심 대결 속에서 오히려 끌림이 커지는 날입니다.',
-    luckyColor: { name: '실버 문라이트', hex: '#CBD5E1' },
-    luckyKeyword: '예상 밖의 단호한 반격 대사',
-    avoidAction: '무조건 상대 의견에 순순히 수긍하기',
+    keyword: '팽팽한 밀당과 반격이 먹히는 날',
+    desc: '순순히 끌려가기보다 한 번쯤 당당하게 받아칠 때 상대가 오히려 크게 동요해요.',
+    luckyColor: { name: '문라이트 실버', hex: '#CBD5E1' },
+    goodKeywords: ['예상 밖의 반문', '당당한 태도'],
+    avoidAction: '눈치 보며 무조건 맞춰주기',
   },
   water: {
-    keyword: '심연 공명(共鳴) · 반전 서사운',
-    desc: '숨겨진 과거나 의외의 약점이 드러나며 관계가 급변하는 날입니다.',
-    luckyColor: { name: '미드나잇 블루', hex: '#60A5FA' },
-    luckyKeyword: '비밀 질문과 은밀한 약속',
-    avoidAction: '대화를 너무 가볍게만 흘려보내기',
+    keyword: '밤 대화와 비밀 공유에 약해지는 날',
+    desc: '겉으로 안 드러낸 감정이나 숨겨둔 사연을 슬쩍 건드리면 급격히 가까워져요.',
+    luckyColor: { name: '미드나잇 블루', hex: '#38BDF8' },
+    goodKeywords: ['늦은 밤 독대', '둘만의 비밀 약속'],
+    avoidAction: '분위기 파악 못 하고 가볍게 넘기기',
   },
 };
 
-const ELEMENT_PROMPTS: Record<
-  ElementKey,
-  {
-    sweet: (name: string) => string;
-    tension: (name: string) => string;
-    twist: (name: string, todayLabel: string) => string;
-  }
-> = {
-  wood: {
-    sweet: (name) =>
-      `(햇살이 스며드는 창가에서 ${name}의 다정한 기운이 유독 가깝게 느껴진다. 나는 슬쩍 소매를 잡으며 웃어 보인다.) "오늘따라 같이 걷고 싶은 기분이에요. 잠깐만 나랑 시간 보내줄래요?"`,
-    tension: (name) =>
-      `(늘 웃어주던 ${name}의 눈빛이 잠깐 흔들리는 것을 놓치지 않는다. 나는 장난기를 거두고 조용히 한 발 다가선다.) "계속 착한 척만 할 거예요? 진짜 속마음이 뭔지 말해줘요."`,
-    twist: (name, today) =>
-      `(${today}의 생기처럼 예상치 못한 우연이 겹친다. 아무도 없는 복도에서 ${name}가 숨겨두었던 쪽지를 내가 우연히 발견하고 만다.) "이거… 혹시 나한테 주려고 쓴 거예요?"`,
-  },
-  fire: {
-    sweet: (name) =>
-      `(숨이 닿을 듯 가까운 거리에서 ${name}의 뜨거운 시선이 느껴진다. 나는 피하지 않고 시선을 맞추며 낮게 속삭인다.) "그렇게 빤히 쳐다보면, 내가 먼저 반칙해 버릴지도 몰라요."`,
-    tension: (name) =>
-      `(사소한 질투 한 마디에 공기 사이에 불꽃이 튄다. ${name}의 시선이 날카로워지는 순간, 나는 턱을 살짝 들고 또박또박 되묻는다.) "지금 화난 거예요, 아니면 내가 다른 사람 보는 게 싫은 거예요?"`,
-    twist: (name, today) =>
-      `(화려한 조명이 갑자기 꺼지고 둘만의 정적이 찾아온다. ${today}의 열기가 감도는 어둠 속, 나는 ${name}의 손목에 자연스럽게 손을 얹는다.) "지금 여기서 도망치면, 오늘 밤은 끝까지 따라갈게요."`,
-  },
-  earth: {
-    sweet: (name) =>
-      `(묵직하게 곁을 지켜주는 ${name}에게 오늘은 기대고 싶어진다. 나는 조용히 어깨에 이마를 기대며 숨을 고른다.) "다른 사람 앞에서는 괜찮은 척했는데… ${name} 앞에서는 조금 약해져도 되죠?"`,
-    tension: (name) =>
-      `(언제나 흔들리지 않던 ${name}의 표정이 굳어지는 찰나, 나는 평소와 달리 먼저 선을 넘어선다.) "매번 나만 지켜준다고 말하면서, 정작 본인 상처는 왜 나한테 안 보여줘요?"`,
-    twist: (name, today) =>
-      `(${today}의 무거운 구름 아래 갑작스러운 소나기가 쏟아진다. 단둘이 비를 피한 좁은 처마 밑에서 나는 ${name}에게 진지한 눈빛을 건넨다.) "사실 처음 만났을 때부터 묻고 싶었던 게 있어요."`,
-  },
-  metal: {
-    sweet: (name) =>
-      `(늘 완벽하고 서늘하던 ${name}의 빈틈이 살짝 보인다. 나는 조심스레 옷깃을 정리해 주며 작게 웃는다.) "오늘은 차가운 척 그만해도 돼요. 내 앞에서는 그냥 편하게 있어요."`,
-    tension: (name) =>
-      `(단호하고 차가운 말투에 공기가 얼어붙는다. 나는 물러서지 않고 ${name}의 눈을 똑바로 바라보며 반격한다.) "원칙대로만 할 거면, 왜 아까부터 계속 내 눈치를 보고 있는 건데요?"`,
-    twist: (name, today) =>
-      `(철벽같던 ${name}가 처음으로 계획에 없던 실수를 저지른다. ${today}의 예리한 기운 속, 나는 그 약점을 쥔 채 오히려 부드럽게 손을 내민다.) "이 비밀, 나만 알고 있을게요. 대신 조건이 하나 있어요."`,
-  },
-  water: {
-    sweet: (name) =>
-      `(깊은 밤, 아무도 모르는 ${name}의 고요한 공간에 내가 들어선다. 나는 조용히 옆자리에 앉아 낮은 목소리로 말을 건넨다.) "혼자 숨겨둔 생각, 오늘은 나한테 조금만 나눠줘도 괜찮아요."`,
-    tension: (name) =>
-      `(속마음을 읽을 수 없는 미소 뒤에 숨겨진 의도가 느껴진다. 나는 ${name}의 앞을 가로막고 나직이 묻는다.) "어디까지가 진심이고 어디부터가 계산이에요? 이번엔 거짓말 없이 대답해 봐요."`,
-    twist: (name, today) =>
-      `(${today}의 깊은 밤기운처럼 묘한 정적이 흐른다. ${name}가 감춰왔던 과거의 단서가 내 손에 들어온 순간, 나는 망설임 없이 정면으로 마주 선다.) "이제 숨기지 마요. 내가 당신 편이 되어줄 수 있는지 확인해 봐요."`,
-  },
-};
+function buildScenesByElement(
+  el: ElementKey,
+  name: string
+): Record<'sweet' | 'tension' | 'twist', ScenarioScene[]> {
+  const nObj = josa(name, '을/를');
+  const nWith = josa(name, '와/과');
+  const nSub = josa(name, '이/가');
 
-function buildFateCards(name: string, todayLabel: string, seed: number): FateCard[] {
+  const commonSweet: ScenarioScene[] = [
+    {
+      narration: `유독 피곤해 보이는 ${name} 옆으로 조용히 다가가 따뜻한 음료를 내민다.`,
+      speech: '오늘 표정이 좀 지쳐 보여서요. 잠깐만 나랑 쉬었다 가요.',
+    },
+    {
+      narration: `나란히 걷다 말고 걸음을 멈춘 뒤, ${name}의 옷소매를 살짝 잡아당긴다.`,
+      speech: '그냥 보내기 아쉬운데, 십 분만 더 같이 있다 가면 안 돼요?',
+    },
+  ];
+
+  const commonTension: ScenarioScene[] = [
+    {
+      narration: `시선을 피하려는 ${nObj} 가만히 바라보다가, 물러서지 않고 한 발 더 다가선다.`,
+      speech: '방금 그 말, 진심 아니죠. 왜 자꾸 나한테만 선 그어요?',
+    },
+    {
+      narration: `묘하게 어색해진 공기를 깨고, ${name}의 눈을 똑바로 마주한 채 나직이 묻는다.`,
+      speech: '아까부터 계속 신경 쓰이게 해놓고, 모른 척하면 다예요?',
+    },
+  ];
+
+  const commonTwist: ScenarioScene[] = [
+    {
+      narration: `갑자기 쏟아진 비 때문에 가까운 처마 밑으로 뛰어 들어가다 ${nWith} 어깨가 부딪힌다.`,
+      speech: '우산도 없는데… 비 그칠 때까지만 여기서 같이 기다려요.',
+    },
+    {
+      narration: `아무도 없는 방 안, ${nSub} 미처 숨기지 못한 물건을 우연히 발견하고 천천히 돌아본다.`,
+      speech: '이거… 내가 본 건 비밀로 할게요. 대신 솔직하게 하나만 말해줘요.',
+    },
+  ];
+
+  const elementSpecial: Record<ElementKey, Record<'sweet' | 'tension' | 'twist', ScenarioScene>> = {
+    wood: {
+      sweet: {
+        narration: `바람에 흩어진 ${name}의 머리카락을 조심스레 정리해 주다 눈이 마주친다.`,
+        speech: '웃는 게 훨씬 보기 좋네요. 앞으로도 내 앞에선 편하게 웃어줘요.',
+      },
+      tension: {
+        narration: `늘 다정하던 ${name}의 표정이 미묘하게 굳어 있는 걸 놓치지 않고 걸음을 멈춰 세운다.`,
+        speech: '괜찮다는 말 말고요. 지금 진짜 무슨 생각하는지 듣고 싶어요.',
+      },
+      twist: {
+        narration: `늦은 저녁 우연히 마주친 골목길, 놀란 듯 멈춰 선 ${nObj} 향해 먼저 손을 흔든다.`,
+        speech: '여기서 만날 줄은 몰랐네요. 이왕 마주친 거 저녁 같이 먹을래요?',
+      },
+    },
+    fire: {
+      sweet: {
+        narration: `${name}의 시선을 피하지 않고 마주 보며 장난기 어린 미소를 짓는다.`,
+        speech: '그렇게 계속 쳐다보면 내가 오해할 수밖에 없는데, 괜찮겠어요?',
+      },
+      tension: {
+        narration: `다른 사람 얘기에 미간을 찌푸리는 ${nObj} 보며 일부러 여유롭게 되묻는다.`,
+        speech: '지금 혹시 질투하는 거예요? 아니면 내가 착각하는 건가.',
+      },
+      twist: {
+        narration: `소란스러운 모임 자리에서 슬쩍 빠져나오다, 뒤따라 나온 ${nWith} 복도 끝에서 마주친다.`,
+        speech: '딱 걸렸네. 나 찾으러 나온 거 맞죠?',
+      },
+    },
+    earth: {
+      sweet: {
+        narration: `말없이 곁을 지켜주는 ${name}의 어깨에 살짝 기대어 깊게 숨을 고른다.`,
+        speech: '이상하게 당신 옆에만 오면 긴장이 다 풀려요. 조금만 이러고 있을게요.',
+      },
+      tension: {
+        narration: `혼자 문제를 떠안으려는 ${name}의 앞을 가로막고 단호하게 올려다본다.`,
+        speech: '매번 나만 챙기지 말고, 이번엔 나한테도 좀 기대 봐요.',
+      },
+      twist: {
+        narration: `모두가 돌아간 늦은 밤, 마지막까지 남아 있던 ${nWith} 텅 빈 공간에 단둘이 남는다.`,
+        speech: '다들 갔네요. 이제 남 눈치 볼 필요 없으니까 편하게 얘기해요.',
+      },
+    },
+    metal: {
+      sweet: {
+        narration: `빈틈없이 정돈된 ${name}의 옷깃을 살짝 고쳐 주며 가깝게 다가선다.`,
+        speech: '남들 앞에선 완벽해도, 내 앞에서까지 그렇게 날 세울 필요 없잖아요.',
+      },
+      tension: {
+        narration: `차갑게 말을 끊는 ${name}의 태도에도 기죽지 않고 차분하게 받아친다.`,
+        speech: '말은 그렇게 차갑게 하면서, 왜 아까부터 내 눈은 제대로 못 봐요?',
+      },
+      twist: {
+        narration: `평소라면 절대 보이지 않았을 ${name}의 흐트러진 모습을 목격하고 조용히 문을 닫아준다.`,
+        speech: '방금 본 건 못 본 걸로 할게요. 그러니까 그렇게 경계하지 마요.',
+      },
+    },
+    water: {
+      sweet: {
+        narration: `창밖만 바라보는 ${name}의 옆자리에 소리 없이 앉아 나지막이 말을 건넨다.`,
+        speech: '무슨 생각 중이에요? 말하기 싫으면 그냥 옆에 조용히 같이 있어 줄게요.',
+      },
+      tension: {
+        narration: `속을 알 수 없는 미소로 넘기려는 ${name}의 손목을 가볍게 붙잡아 세운다.`,
+        speech: '또 웃으면서 넘기려고요? 이번엔 빠져나갈 생각 말고 제대로 답해줘요.',
+      },
+      twist: {
+        narration: `정전으로 불이 꺼진 어두운 실내, 가장 먼저 가까워지는 ${name}의 인기척을 느끼며 속삭인다.`,
+        speech: '어두워서 표정이 안 보이니까 오히려 다행이네요. 솔직해지기 딱 좋잖아요.',
+      },
+    },
+  };
+
+  return {
+    sweet: [elementSpecial[el].sweet, ...commonSweet],
+    tension: [elementSpecial[el].tension, ...commonTension],
+    twist: [elementSpecial[el].twist, ...commonTwist],
+  };
+}
+
+function buildFateCards(name: string, seed: number): FateCard[] {
+  const nWith = josa(name, '와/과');
+  const nObj = josa(name, '을/를');
   const pool: FateCard[] = [
     {
-      id: 'red-thread',
-      title: '홍연의 패',
-      subtitle: '대길 · 도화 폭발',
-      omen: '스친 손끝 하나로 관계의 온도가 단번에 바뀝니다.',
+      id: 'touch',
+      title: '스친 손끝',
+      subtitle: '거리 좁히기',
+      omen: '우연한 스킨십 하나로 어색하던 공기가 단번에 달라져요.',
       element: 'fire',
-      hiddenPrompt: `(물건을 건네다 ${name}와(과) 손끝이 닿는다. ${name}가 손을 빼기 전에 내가 먼저 손가락을 살짝 걸어 잡는다.) "오늘따라 유독 놓치기 싫은 기분인데, 이상하죠?"`,
+      hiddenPrompt: `*물건을 건네받다 ${nWith} 손끝이 겹친다. 바로 빼지 않고 잠시 그대로 시선을 맞춘다.* "손이 생각보다 따뜻하네요."`,
     },
     {
-      id: 'moon-secret',
-      title: '월하의 패',
-      subtitle: '심연 · 비밀 공유',
-      omen: '아무에게도 말하지 못한 진심이 밤공기 속에 흘러나옵니다.',
+      id: 'night',
+      title: '심야 독대',
+      subtitle: '속마음 오픈',
+      omen: '낮에는 절대 안 하던 진심이 늦은 밤 단둘이 있을 때 나와요.',
       element: 'water',
-      hiddenPrompt: `(창밖으로 달빛이 스며드는 늦은 밤, 나는 ${name}에게 작은 잔을 건네며 나직이 묻는다.) "지금 여기엔 우리 둘뿐이니까… 진짜로 원했던 게 뭔지 말해줄래요?"`,
+      hiddenPrompt: `*모두 잠든 조용한 밤, 잠이 오지 않아 나왔다가 먼저 나와 있던 ${nObj} 발견한다.* "잠 안 오는 사람, 나뿐만이 아니었네요."`,
     },
     {
-      id: 'blade-vow',
-      title: '청검의 패',
-      subtitle: '반전 · 주도권 역전',
-      omen: '예상 밖의 단호한 한 마디가 상대의 철벽을 단숨에 무너뜨립니다.',
+      id: 'reversal',
+      title: '주도권 역전',
+      subtitle: '밀당 승리',
+      omen: '내가 먼저 한 발 물러서면 상대가 조급해하며 다가와요.',
       element: 'metal',
-      hiddenPrompt: `(${todayLabel}의 서늘한 기운을 빌려, 나는 평소와 달리 먼저 돌아서며 ${name}를 향해 시선만 남긴다.) "계속 그렇게 애매하게 굴 거면, 다음엔 내가 먼저 안 기다려요."`,
+      hiddenPrompt: `*평소보다 담백하게 인사만 남기고 먼저 뒤돌아서며 ${name}의 반응을 살핀다.* "오늘은 이만 가볼게요. 할 말 있으면 다음에 해요."`,
     },
     {
-      id: 'emerald-spring',
-      title: '청풍의 패',
-      subtitle: '상생 · 마음 열기',
-      omen: '사소한 배려가 상대의 기억 속에 오래 남는 결정적 장면이 됩니다.',
+      id: 'shelter',
+      title: '둘만의 피신',
+      subtitle: '돌발 밀착',
+      omen: '예상 못 한 소동 덕분에 좁은 공간에 단둘이 묶이게 돼요.',
       element: 'wood',
-      hiddenPrompt: `(지쳐 보이는 ${name}의 곁에 조용히 따뜻한 음료를 내려놓고, 나는 말없이 맞은편에 앉는다.) "아무 말 안 해도 괜찮아요. 오늘은 그냥 내가 옆에 있어 줄게요."`,
+      hiddenPrompt: `*복도 너머 인기척을 피해 급히 좁은 문 뒤로 숨어들며 ${nWith} 숨소리가 닿을 만큼 가까워진다.* "쉿, 잠깐만요. 저 사람들 지나갈 때까지만요."`,
     },
     {
-      id: 'gold-anchor',
-      title: '황금의 패',
-      subtitle: '신뢰 · 유일한 편',
-      omen: '흔들리는 상황 속에서 내가 상대의 유일한 버팀목이 됩니다.',
+      id: 'ally',
+      title: '유일한 내 편',
+      subtitle: '신뢰 급상승',
+      omen: '곤란한 상황에서 편을 들어주면 호감도가 가장 크게 뛰어요.',
       element: 'earth',
-      hiddenPrompt: `(주변이 모두 ${name}를 의심하는 상황, 나는 망설임 없이 ${name}의 앞에 서며 단호히 말한다.) "다른 사람들이 뭐라고 하든 상관없어요. 나는 끝까지 당신 편이에요."`,
+      hiddenPrompt: `*분위기가 싸해진 자리에서 망설임 없이 ${name}의 편을 들며 나선다.* "다른 건 몰라도 이 부분만큼은 내가 보증할 수 있어요."`,
     },
   ];
 
-  // 날짜+캐릭터 시드로 결정적 3장 선택
   const start = seed % pool.length;
-  return [
-    pool[start],
-    pool[(start + 2) % pool.length],
-    pool[(start + 4) % pool.length],
-  ];
+  return [pool[start], pool[(start + 2) % pool.length], pool[(start + 4) % pool.length]];
 }
 
 export function generateDailyFortune(params: {
@@ -172,53 +242,57 @@ export function generateDailyFortune(params: {
   const seed = hashString(
     `${dateLabel}::${user.dayMaster.label}::${character.dayMaster.label}::${safeName}`
   );
-  const loveScore = 62 + (seed % 37);
-  const talkScore = 60 + ((seed >> 4) % 39);
-  const twistScore = 55 + ((seed >> 8) % 44);
+  const loveScore = 64 + (seed % 35);
+  const talkScore = 62 + ((seed >> 4) % 37);
+  const twistScore = 58 + ((seed >> 8) % 41);
+  const conditionTemp = Math.round((loveScore + talkScore) / 2);
 
   const todayEl = todayPillar.stemElement;
-  const rel = DAILY_RELATIONS[todayEl];
+  const weather = DAILY_WEATHER[todayEl];
   const charEl = character.dominantElement;
   const charMeta = ELEMENT_META[charEl];
-  const tpl = ELEMENT_PROMPTS[charEl];
+  const scenesByTone = buildScenesByElement(charEl, safeName);
+
+  const formatScene = (s: ScenarioScene) => `*${s.narration}* "${s.speech}"`;
 
   const prompts: ChatPromptSuggestion[] = [
     {
       tone: 'sweet',
-      label: '설렘 지시문',
-      tag: `${charMeta.ko}(${charMeta.hanja}) 맞춤 · 호감 상승`,
-      text: tpl.sweet(safeName),
+      label: '설렘·일상',
+      tag: `${charMeta.plainName.split(' · ')[0]} 맞춤`,
+      text: formatScene(scenesByTone.sweet[0]),
+      scenes: scenesByTone.sweet,
     },
     {
       tone: 'tension',
-      label: '긴장 지시문',
-      tag: '밀당 · 텐션 폭발',
-      text: tpl.tension(safeName),
+      label: '갈등·밀당',
+      tag: '텐션 자극',
+      text: formatScene(scenesByTone.tension[0]),
+      scenes: scenesByTone.tension,
     },
     {
       tone: 'twist',
-      label: '반전 지시문',
-      tag: `${todayPillar.stem}${todayPillar.branch}일진 · 서사 전환`,
-      text: tpl.twist(safeName, todayPillar.label),
+      label: '돌발·사건',
+      tag: '분위기 전환',
+      text: formatScene(scenesByTone.twist[0]),
+      scenes: scenesByTone.twist,
     },
   ];
 
   return {
     dateLabel,
     todayPillar,
-    relationKeyword: rel.keyword,
+    relationKeyword: weather.keyword,
+    conditionTemp,
     loveScore,
     talkScore,
     twistScore,
-    summary: `오늘은 ${todayPillar.label} 일진의 날입니다. ${rel.desc} ${safeName}의 ${charMeta.ko}(${charMeta.hanja}) 기운과 맞물려 ${
-      loveScore >= 85
-        ? '과감한 호감 표현이 크게 통합니다.'
-        : '예상 밖의 상황 지시문이 대화를 재밌게 이끕니다.'
-    }`,
-    luckyColor: rel.luckyColor,
-    luckyKeyword: rel.luckyKeyword,
-    avoidAction: rel.avoidAction,
+    summary: weather.desc,
+    luckyColor: weather.luckyColor,
+    goodKeywords: weather.goodKeywords,
+    luckyKeyword: weather.goodKeywords[0],
+    avoidAction: weather.avoidAction,
     prompts,
-    fateCards: buildFateCards(safeName, todayPillar.label, seed),
+    fateCards: buildFateCards(safeName, seed),
   };
 }

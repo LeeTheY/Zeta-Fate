@@ -1,85 +1,130 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Copy, RotateCcw } from 'lucide-react';
 import type { FateCard } from '../../shared/types';
 import { ELEMENT_META } from '../../engine/manse';
 import { ElementEmblem, TalismanEmblem } from './SajuIcons';
 
 interface Props {
+  storageKey: string;
   cards: FateCard[];
   onCopyPrompt: (text: string) => Promise<void>;
 }
 
-export const FateCardDeck: React.FC<Props> = ({ cards, onCopyPrompt }) => {
-  const [pickedId, setPickedId] = useState<string | null>(null);
+function loadOpenedIds(storageKey: string): string[] {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export const FateCardDeck: React.FC<Props> = ({ storageKey, cards, onCopyPrompt }) => {
+  const [openedIds, setOpenedIds] = useState<string[]>(() => loadOpenedIds(storageKey));
+  const [activeId, setActiveId] = useState<string | null>(() => {
+    const prev = loadOpenedIds(storageKey);
+    return prev[prev.length - 1] ?? null;
+  });
   const [copied, setCopied] = useState(false);
 
-  const pickedCard = cards.find((c) => c.id === pickedId) ?? null;
+  useEffect(() => {
+    const saved = loadOpenedIds(storageKey);
+    setOpenedIds(saved);
+    setActiveId(saved[saved.length - 1] ?? null);
+  }, [storageKey]);
+
+  const persistOpened = (next: string[]) => {
+    setOpenedIds(next);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCardClick = (id: string) => {
+    if (!openedIds.includes(id)) {
+      persistOpened([...openedIds, id]);
+    }
+    setActiveId(id);
+    setCopied(false);
+  };
+
+  const handleResetAll = () => {
+    persistOpened([]);
+    setActiveId(null);
+    setCopied(false);
+  };
+
+  const activeCard = cards.find((c) => c.id === activeId) ?? null;
 
   const handleCopy = async () => {
-    if (!pickedCard) return;
-    await onCopyPrompt(pickedCard.hiddenPrompt);
+    if (!activeCard) return;
+    await onCopyPrompt(activeCard.hiddenPrompt);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   };
 
   return (
-    <div className="rounded-xl bg-[#212122] p-4">
+    <section className="rounded-2xl border border-white/[0.08] bg-[#1A1A1E] p-4">
       <div className="mb-3 flex items-center justify-between">
         <div>
-          <h3 className="text-xs font-bold text-white">오늘의 운명의 패 뽑기</h3>
-          <p className="mt-0.5 text-[11px] text-white/55">
-            {pickedCard
-              ? '선택한 패의 히든 지시문이 열렸습니다.'
-              : '끌리는 부적 패 하나를 골라 뒤집어 보세요.'}
+          <h3 className="text-[13px] font-bold text-white">시크릿 이벤트 카드</h3>
+          <p className="mt-0.5 text-xs text-[#A1A1AA]">
+            {openedIds.length > 0
+              ? `${openedIds.length}/3 열림 · 열린 카드를 눌러 장면 전환`
+              : '카드를 눌러 오늘의 돌발 이벤트를 열어보세요'}
           </p>
         </div>
-        {pickedCard && (
+        {openedIds.length > 0 && (
           <button
             type="button"
-            onClick={() => setPickedId(null)}
-            className="flex items-center gap-1 rounded-md bg-[#151516] px-2 py-1 text-[11px] text-white/70 transition hover:text-white"
+            onClick={handleResetAll}
+            className="flex items-center gap-1 rounded-md bg-[#232328] px-2 py-1 text-[11px] text-[#D4D4D8] transition hover:text-white"
           >
             <RotateCcw className="h-3 w-3" />
-            다시 뽑기
+            다시 덮기
           </button>
         )}
       </div>
 
-      {/* 3장 3D 플립 덱 */}
       <div className="grid grid-cols-3 gap-2">
         {cards.map((card, idx) => {
-          const isFlipped = pickedId === card.id;
-          const isDimmed = pickedId !== null && !isFlipped;
+          const isOpened = openedIds.includes(card.id);
+          const isActive = activeId === card.id;
           const meta = ELEMENT_META[card.element];
 
           return (
             <button
               key={card.id}
               type="button"
-              onClick={() => setPickedId(card.id)}
-              className={`fate-card-scene h-[126px] text-left transition-opacity ${
-                isDimmed ? 'opacity-45 hover:opacity-80' : 'opacity-100'
-              }`}
-              aria-pressed={isFlipped}
+              onClick={() => handleCardClick(card.id)}
+              className="fate-card-scene group h-[116px] text-left transition-transform duration-200 hover:-translate-y-0.5"
+              aria-pressed={isOpened}
             >
-              <div className={`fate-card-inner ${isFlipped ? 'is-flipped' : ''}`}>
-                {/* 앞면 (미공개 부적 뒷면) */}
-                <div className="fate-card-face flex flex-col items-center justify-center rounded-xl border border-[#e5c158]/35 bg-[#18171f] p-2 transition hover:border-[#6728ff]">
-                  <TalismanEmblem className="h-8 w-8" />
-                  <span className="mt-2 text-[10px] font-semibold tracking-wider text-[#e5c158]">
-                    제 {idx + 1} 패
+              <div className={`fate-card-inner ${isOpened ? 'is-flipped' : ''}`}>
+                <div className="fate-card-face flex flex-col items-center justify-center rounded-xl border border-white/10 bg-[#121214] p-2 transition group-hover:border-[#6728FF]/70">
+                  <TalismanEmblem className="h-7 w-7" />
+                  <span className="mt-2 tabular-nums text-[11px] font-bold tracking-wider text-white">
+                    SCENE 0{idx + 1}
                   </span>
-                  <span className="mt-0.5 text-[9px] text-white/45">눌러서 열기</span>
                 </div>
 
-                {/* 뒷면 (공개된 점괘) */}
                 <div
-                  className="fate-card-face fate-card-back flex flex-col items-center justify-center rounded-xl border bg-[#151516] p-2 text-center"
-                  style={{ borderColor: meta.color }}
+                  className={`fate-card-face fate-card-back flex flex-col items-center justify-center rounded-xl border p-2 text-center transition ${
+                    isActive
+                      ? 'bg-[#232230]'
+                      : 'bg-[#111116] opacity-85 hover:opacity-100'
+                  }`}
+                  style={{
+                    borderColor: isActive ? meta.color : 'rgba(255,255,255,0.12)',
+                  }}
                 >
-                  <ElementEmblem element={card.element} className="h-6 w-6" />
-                  <span className="mt-1.5 text-xs font-bold text-white">{card.title}</span>
-                  <span className="mt-0.5 text-[10px] font-medium" style={{ color: meta.color }}>
+                  <ElementEmblem element={card.element} size="md" />
+                  <span className="mt-2 text-xs font-bold text-white">{card.title}</span>
+                  <span className="mt-0.5 text-[10px]" style={{ color: meta.color }}>
                     {card.subtitle}
                   </span>
                 </div>
@@ -89,32 +134,22 @@ export const FateCardDeck: React.FC<Props> = ({ cards, onCopyPrompt }) => {
         })}
       </div>
 
-      {/* 공개된 히든 지시문 영역 */}
-      {pickedCard && (
-        <div className="mt-3 rounded-lg bg-[#151516] p-3">
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[#e5c158]">{pickedCard.omen}</span>
+      {activeCard && (
+        <div className="mt-3 rounded-xl bg-[#121214] p-3.5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-[13px] font-semibold text-white">{activeCard.omen}</span>
             <button
               type="button"
               onClick={handleCopy}
-              className="flex shrink-0 items-center gap-1 rounded-md bg-[#6728ff] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#5220cc]"
+              className="flex shrink-0 items-center gap-1 rounded-md bg-[#6728FF] px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-[#5820DD]"
             >
-              {copied ? (
-                <>
-                  <Check className="h-3 w-3" />
-                  복사됨
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3 w-3" />
-                  히든 복사
-                </>
-              )}
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? '복사됨' : '복사'}
             </button>
           </div>
-          <p className="text-xs leading-relaxed text-white/80">{pickedCard.hiddenPrompt}</p>
+          <p className="text-[13px] leading-[1.65] text-[#D4D4D8]">{activeCard.hiddenPrompt}</p>
         </div>
       )}
-    </div>
+    </section>
   );
 };

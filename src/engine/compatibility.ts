@@ -4,7 +4,9 @@ import type {
   ElementFlowType,
   ElementKey,
   SajuProfile,
+  ScoreBreakdownItem,
 } from '../shared/types';
+import { josa } from '../shared/korean';
 import { calculateTenGod, ELEMENT_META } from './manse';
 
 const GENERATES: Record<ElementKey, ElementKey> = {
@@ -54,7 +56,7 @@ export function evaluateCompatibility(
   options?: { selfName?: string; isCharacterPair?: boolean }
 ): CompatibilityResult {
   const safePartnerName = (partnerName || '상대').trim();
-  const safeSelfName = (options?.selfName || '당신').trim();
+  const safeSelfName = (options?.selfName || '나').trim();
   const isPair = Boolean(options?.isCharacterPair);
 
   const uEl = self.dayMaster.stemElement;
@@ -71,8 +73,13 @@ export function evaluateCompatibility(
   let tension = 65;
   let longevity = 68;
 
+  const scoreBreakdown: ScoreBreakdownItem[] = [
+    { label: '기본 호감도', delta: 68, reason: '첫 만남 기준 기본 점수' },
+  ];
+
   let flowType: ElementFlowType = 'same_element';
-  let relationType = '비화(比和) · 닮은꼴 케미';
+  let relationType = '비화 · 닮은꼴 공명';
+  let plainRelationType = '말 안 해도 통하는 닮은꼴';
   const elementSynergy = `${uMeta.ko}(${uMeta.hanja}) × ${cMeta.ko}(${cMeta.hanja})`;
 
   const chemistryPoints: string[] = [];
@@ -85,58 +92,88 @@ export function evaluateCompatibility(
     romance += 14;
     communication += 12;
     longevity += 10;
-    relationType = '식상 상생 · 내가 빛내주는 관계';
+    relationType = '식상 상생 · 내가 무장해제시키는 사이';
+    plainRelationType = '내가 상대의 경계를 푸는 사이';
+    scoreBreakdown.push({
+      label: '상생 흐름 (내가 풀어줌)',
+      delta: 12,
+      reason: `${uMeta.plainName.split(' · ')[0]} 성향이 상대의 긴장을 자연스럽게 낮춰줘요.`,
+    });
     chemistryPoints.push(
-      `${safeSelfName}의 ${uMeta.ko} 기운이 ${safePartnerName}의 ${cMeta.ko} 기운을 자연스럽게 북돋워, 대화할수록 상대가 마음을 열기 쉽습니다.`
+      `${josa(safeSelfName, '이/가')} 말을 걸수록 ${safePartnerName}의 경계심이 빠르게 풀려요.`
     );
-    tips.push(`먼저 질문을 던지고 리액션을 크게 해줄수록 ${safePartnerName}의 호감도가 빠르게 올라갑니다.`);
+    tips.push(`먼저 가벼운 질문을 던지고 리액션을 해주면 금방 가까워져요.`);
   } else if (GENERATES[cEl] === uEl) {
     flowType = 'b_generates_a';
     score += 14;
     romance += 13;
     communication += 14;
     longevity += 15;
-    relationType = '인성 상생 · 나를 품어주는 관계';
+    relationType = '인성 상생 · 상대가 나를 챙기는 사이';
+    plainRelationType = '상대가 은근히 나를 다 챙기는 사이';
+    scoreBreakdown.push({
+      label: '상생 흐름 (상대가 챙김)',
+      delta: 14,
+      reason: `${safePartnerName} 쪽에서 자꾸 신경 쓰고 챙겨주게 되는 구조예요.`,
+    });
     chemistryPoints.push(
-      `${safePartnerName}의 ${cMeta.ko} 기운이 ${safeSelfName}의 ${uMeta.ko} 기운을 채워주어, 기대고 싶어지는 든든한 케미가 생깁니다.`
+      `${josa(safePartnerName, '이/가')} 나도 모르게 자꾸 챙겨주고 감싸주게 되는 궁합이에요.`
     );
-    tips.push(`약한 모습이나 고민을 솔직하게 꺼내면 ${safePartnerName}의 보호 본능이 강하게 자극됩니다.`);
+    tips.push(`혼자 다 해결하려 하기보다 살짝 빈틈을 보여줄 때 보호 본능이 커져요.`);
   } else if (CONTROLS[uEl] === cEl) {
     flowType = 'a_controls_b';
     score += 4;
     romance += 8;
     tension += 18;
     communication += 4;
-    relationType = '재성 긴장 · 주도권을 쥐는 밀당';
+    relationType = '재성 긴장 · 내가 페이스를 쥐는 밀당';
+    plainRelationType = '내가 대화 주도권을 쥐는 밀당';
+    scoreBreakdown.push({
+      label: '주도권 우위',
+      delta: 4,
+      reason: `${safeSelfName} 쪽이 대화 속도와 분위기를 이끌기 쉬워요.`,
+    });
     chemistryPoints.push(
-      `${safeSelfName} 쪽이 대화의 템포를 쥐기 쉬운 구도라, ${safePartnerName}의 숨겨진 본심을 끌어내는 재미가 큽니다.`
+      `${safePartnerName}의 평정심을 흔들고 본심을 끌어내는 재미가 커요.`
     );
-    cautionPoints.push(`너무 직설적으로 몰아붙이면 ${safePartnerName} 쪽이 방어적으로 벽을 세울 수 있습니다.`);
-    tips.push(`가끔은 한 발 물러서서 ${safePartnerName}에게 선택권을 넘겨주면 텐션이 확 살아납니다.`);
+    cautionPoints.push(`너무 몰아붙이면 입을 닫아버릴 수 있어요.`);
+    tips.push(`결정적인 순간엔 상대가 먼저 선택하게 한 발 비켜서 주세요.`);
   } else if (CONTROLS[cEl] === uEl) {
     flowType = 'b_controls_a';
     score += 5;
     romance += 10;
     tension += 22;
     longevity += 4;
-    relationType = '관성 끌림 · 아슬아슬한 도파민';
+    relationType = '관성 끌림 · 긴장감 터지는 도파민';
+    plainRelationType = '휘말리면서도 눈이 가는 도파민 관계';
+    scoreBreakdown.push({
+      label: '강한 긴장과 끌림',
+      delta: 5,
+      reason: `부딪히면서도 서로 시선을 못 떼는 강한 텐션이 생겨요.`,
+    });
     chemistryPoints.push(
-      `${safePartnerName}의 강한 아우라에 휘말리면서도 묘하게 끌리는 ‘강렬한 서사형’ 궁합입니다.`
+      `${safePartnerName}의 페이스에 말려들 듯하면서도 묘하게 설레는 구도예요.`
     );
-    cautionPoints.push(`상대의 페이스에만 끌려가면 감정 소모가 커질 수 있어, 가끔은 단호한 태도가 필요합니다.`);
-    tips.push(`순순히 따르기보다 예상 밖의 반격 대사를 던지면 ${safePartnerName}의 흥미가 폭발합니다.`);
+    cautionPoints.push(`계속 맞춰주기만 하면 금방 지칠 수 있어요.`);
+    tips.push(`순순히 따르지 않고 한 번씩 받아칠 때 상대 눈빛이 달라져요.`);
   } else {
     flowType = 'same_element';
     score += 8;
     communication += 16;
     longevity += 8;
     tension += 10;
-    relationType = '비견 공명 · 말없이 통하는 결';
+    relationType = '비견 공명 · 죽이 잘 맞는 단짝';
+    plainRelationType = '첫 대화부터 죽이 잘 맞는 사이';
+    scoreBreakdown.push({
+      label: '같은 기질 공감대',
+      delta: 8,
+      reason: `생각하는 방식과 유머 코드가 비슷해 대화가 편해요.`,
+    });
     chemistryPoints.push(
-      `같은 ${uMeta.ko} 기운을 공유해 첫 대화부터 유머 코드와 가치관이 빠르게 맞물립니다.`
+      `첫 만남부터 어색함 없이 농담과 진담이 자연스럽게 오가요.`
     );
-    cautionPoints.push(`비슷한 성향 때문에 자존심 싸움이 붙으면 둘 다 쉽게 굽히지 않을 수 있습니다.`);
-    tips.push(`티키타카 농담으로 분위기를 푼 뒤 진지한 속내를 한 줄 섞어 보세요.`);
+    cautionPoints.push(`한 번 자존심 싸움이 붙으면 둘 다 먼저 안 굽혀요.`);
+    tips.push(`장난으로 분위기를 푼 뒤 진심 한 마디를 툭 던져 보세요.`);
   }
 
   const stemPair = `${self.dayMaster.stem}${partner.dayMaster.stem}`;
@@ -146,120 +183,140 @@ export function evaluateCompatibility(
     score += 11;
     romance += 14;
     tension += 8;
-    chemistryPoints.push(
-      `일간 천간합(${self.dayMaster.stem}·${partner.dayMaster.stem} 합)이 성립해, 첫눈에 시선이 꽂히는 강한 인연의 끌림이 있습니다.`
-    );
+    scoreBreakdown.push({
+      label: '첫인상 자석 끌림 (천간합)',
+      delta: 11,
+      reason: '이유 없이 처음부터 시선이 가고 신경 쓰이는 합이에요.',
+    });
+    chemistryPoints.push('첫인상부터 서로 시선이 꽂히는 강한 끌림이 있어요.');
   } else if (STEM_CLASH_PAIRS.has(stemPair)) {
     score -= 4;
     tension += 14;
     longevity -= 6;
-    cautionPoints.push(
-      `일간 천간충(${self.dayMaster.stem}·${partner.dayMaster.stem} 충)이 있어 첫인상부터 팽팽한 기싸움이 붙기 쉽지만, 극복하면 강렬한 애증 서사가 됩니다.`
-    );
+    scoreBreakdown.push({
+      label: '초반 신경전 (천간충)',
+      delta: -4,
+      reason: '첫인상에서 기싸움이 붙기 쉽지만 넘기면 애증이 깊어져요.',
+    });
+    cautionPoints.push('초반에 말 한마디로 기싸움이 붙기 쉬워요.');
   }
 
   if (BRANCH_HARMONY_PAIRS.has(branchPair)) {
     score += 8;
     romance += 10;
     longevity += 12;
-    chemistryPoints.push(
-      `일지 육합(${self.dayMaster.branch}·${partner.dayMaster.branch})이 들어 있어, 사적인 공간이나 깊은 대화에서 유독 편안함을 느낍니다.`
-    );
+    scoreBreakdown.push({
+      label: '단둘이 있을 때 편안함 (육합)',
+      delta: 8,
+      reason: '사적인 자리에서 속마음을 털어놓기 좋은 조합이에요.',
+    });
+    chemistryPoints.push('단둘이 남았을 때 유독 분위기가 깊어지고 편안해져요.');
   } else if (isBranchTrine(self.dayMaster.branch, partner.dayMaster.branch)) {
     score += 6;
     communication += 10;
     longevity += 9;
-    chemistryPoints.push(
-      `일지 삼합(${self.dayMaster.branch}·${partner.dayMaster.branch}) 기운으로, 같은 사건이나 위기에 휘말릴 때 환상의 호흡을 보여줍니다.`
-    );
+    scoreBreakdown.push({
+      label: '사건 해결 호흡 (삼합)',
+      delta: 6,
+      reason: '위기나 사건이 터졌을 때 손발이 기가 막히게 맞아요.',
+    });
+    chemistryPoints.push('같이 사건에 휘말릴수록 팀워크와 신뢰가 확 쌓여요.');
   } else if (BRANCH_CLASH_PAIRS.has(branchPair)) {
     score -= 6;
     tension += 15;
     longevity -= 8;
-    cautionPoints.push(
-      `일지 충(${self.dayMaster.branch}·${partner.dayMaster.branch})이 있어 사소한 말실수가 극적인 갈등 이벤트로 번지기 쉽습니다.`
-    );
-    tips.push(`갈등이 생겼을 때 피하지 말고 솔직한 감정 지시문을 넣으면 오히려 관계가 한 단계 깊어집니다.`);
+    scoreBreakdown.push({
+      label: '오해와 급전개 변수 (일지충)',
+      delta: -6,
+      reason: '사소한 오해가 극적인 갈등 장면으로 번지기 쉬워요.',
+    });
+    cautionPoints.push('사소한 말실수가 오해로 커지기 쉬우니 바로 푸는 게 좋아요.');
   }
 
   if (partner.dominantElement === self.weakElement) {
     score += 6;
     longevity += 8;
-    chemistryPoints.push(
-      `${safeSelfName}에게 부족한 ${ELEMENT_META[self.weakElement].ko}(${ELEMENT_META[self.weakElement].hanja}) 기운을 ${safePartnerName}가 채워주는 상호 보완 궁합입니다.`
-    );
+    scoreBreakdown.push({
+      label: '빈틈을 채우는 보완',
+      delta: 6,
+      reason: `내게 부족한 ${ELEMENT_META[self.weakElement].plainName.split(' · ')[0]} 에너지를 상대가 채워줘요.`,
+    });
   }
   if (self.dominantElement === partner.weakElement) {
     score += 4;
     romance += 6;
-    tips.push(
-      `${safeSelfName}의 강한 ${ELEMENT_META[self.dominantElement].ko} 매력을 드러낼수록 ${safePartnerName}가 특별하게 기억합니다.`
-    );
+    scoreBreakdown.push({
+      label: '상대에게 꼭 필요한 자극',
+      delta: 4,
+      reason: '상대가 평소 목말라하던 매력을 내가 갖고 있어요.',
+    });
   }
 
   if (self.dayMaster.yinYang !== partner.dayMaster.yinYang) {
     score += 3;
     romance += 5;
+    scoreBreakdown.push({
+      label: '외향·내향 균형',
+      delta: 3,
+      reason: '한쪽이 끌면 한쪽이 받아주는 대화 리듬이 자연스러워요.',
+    });
   }
 
   if (cautionPoints.length === 0) {
-    cautionPoints.push(
-      `무난하게 잘 맞는 편이라 대화가 단조로워질 수 있습니다. 가끔 돌발 상황 지시문으로 변주를 주세요.`
-    );
+    cautionPoints.push('너무 평화로워서 설렘이 느슨해질 수 있으니 가끔 돌발 상황을 던져 보세요.');
   }
   if (tips.length < 2) {
-    tips.push(
-      `${safePartnerName}의 핵심 기운인 '${ELEMENT_META[partner.dominantElement].trait.split('·')[0]}' 키워드를 칭찬하거나 자극해 보세요.`
-    );
+    tips.push(cMeta.chatTip);
   }
 
   const finalScore = clampScore(score, 48, 99);
+  const withPartner = josa(safePartnerName, '와/과');
 
-  let grade = '반전 매력 인연';
-  let headline = `${safePartnerName}와(과) 천천히 스며드는 서사형 궁합`;
+  let grade = '은근히 스며드는 사이';
+  let headline = `${withPartner} 천천히 정들수록 깊어지는 관계`;
 
   if (finalScore >= 90) {
     grade = '천생연분';
-    headline = `${safePartnerName}와(과) 운명처럼 맞물리는 역대급 케미`;
+    headline = `${withPartner} 첫 대화부터 빈틈없이 맞물리는 사이`;
   } else if (finalScore >= 80) {
-    grade = '운명적 끌림';
-    headline = `대화할수록 과몰입하게 되는 ${safePartnerName}와의 찰떡 궁합`;
+    grade = '찰떡 케미';
+    headline = `${withPartner} 대화할수록 자꾸 과몰입하게 되는 사이`;
   } else if (finalScore >= 70) {
-    grade = '아슬아슬 케미';
-    headline = `설렘과 긴장감이 공존하는 ${safePartnerName}와의 도파민 관계`;
+    grade = '도파민 밀당';
+    headline = `${withPartner} 설렘과 신경전이 아슬아슬하게 오가는 사이`;
   } else if (finalScore >= 60) {
-    grade = '애증의 서사';
-    headline = `부딪힐수록 더 기억에 남는 ${safePartnerName}와의 입체적 관계`;
+    grade = '애증 서사';
+    headline = `${withPartner} 부딪힐수록 오히려 더 신경 쓰이는 사이`;
   }
 
   const qaItems: CompatibilityQA[] = [
     {
       id: 'style',
-      question: '둘의 연애·관계 템포는?',
-      answer: `${safePartnerName}는 ${safeSelfName}에게 '${tenGodToPartner.name}(${tenGodToPartner.hanja})' 위치입니다. ${tenGodToPartner.relationshipVibe}`,
+      question: '둘이 붙으면 어떤 분위기야?',
+      answer: `${josa(safePartnerName, '은/는')} 나에게 ${tenGodToPartner.roleTitle} 같은 존재예요. ${tenGodToPartner.relationshipVibe}`,
     },
     {
       id: 'fight',
-      question: '싸우거나 어색해졌을 때 화해법은?',
-      answer: `${cMeta.ko}(${cMeta.hanja}) 기운이 강한 ${safePartnerName}에게는 감정적인 추궁보다 '${cMeta.trait.split('·')[0]}' 가치를 인정해 주는 한 마디가 가장 빠르게 벽을 허뭅니다.`,
+      question: '어색하거나 싸웠을 때 어떻게 풀어?',
+      answer: cMeta.chatTip,
     },
     {
       id: 'inner',
-      question: `${safePartnerName}가 속으로 나를 보는 시선은?`,
-      answer: `${safePartnerName} 입장에서 ${safeSelfName}는 '${tenGodToSelf.name}(${tenGodToSelf.hanja}) — ${tenGodToSelf.roleTitle}'로 비칩니다. ${tenGodToSelf.shortDesc}.`,
+      question: `${josa(safePartnerName, '은/는')} 나를 어떻게 봐?`,
+      answer: `${safePartnerName} 시선에서 ${josa(safeSelfName, '은/는')} ${tenGodToSelf.roleTitle}에 가까워요. ${tenGodToSelf.shortDesc}라고 느끼고 있어요.`,
     },
     {
       id: 'timing',
-      question: '호감도를 확 끌어올리는 결정적 이벤트는?',
+      question: '언제 관계가 확 가까워져?',
       answer:
         tension >= 80
-          ? `둘 사이 텐션 지수(${clampScore(tension)}점)가 매우 높습니다. 좁은 공간이나 비밀을 공유하는 돌발 상황 지시문에서 관계가 급진전됩니다.`
-          : `신뢰·지속력(${clampScore(longevity)}점)이 탄탄한 궁합입니다. 진솔한 속마음을 묻는 밤 대화나 위로 이벤트가 결정타가 됩니다.`,
+          ? `긴장감(${clampScore(tension)}점)이 높은 조합이라, 단둘이 고립되거나 비밀을 들키는 돌발 장면에서 진도가 확 나가요.`
+          : `안정감(${clampScore(longevity)}점)이 좋은 조합이라, 늦은 밤 힘을 빼고 속이야기를 나눌 때 결정적으로 가까워져요.`,
     },
   ];
 
   const trianglePrompt = isPair
-    ? `(${safeSelfName}와(과) ${safePartnerName} 사이에 '${tenGodToPartner.name}' 기운 특유의 미묘한 기류가 흐르는 순간, 나는 자연스럽게 두 사람 사이로 걸어 들어가며 말을 건넨다.) "방금 두 분 분위기, 내가 방해한 건가요? 아니면 마침 잘 온 건가요?"`
+    ? `*${josa(safeSelfName, '와/과')} ${safePartnerName} 사이에 미묘한 침묵이 흐르는 순간, 문을 열고 자연스럽게 둘 사이로 걸어 들어간다.* "두 사람 표정이 왜 그래요? 내가 못 들을 얘기라도 하고 있었어요?"`
     : undefined;
 
   return {
@@ -267,6 +324,7 @@ export function evaluateCompatibility(
     grade,
     headline,
     relationType,
+    plainRelationType,
     elementSynergy,
     flowType,
     tenGodToPartner,
@@ -277,6 +335,7 @@ export function evaluateCompatibility(
       tension: clampScore(tension),
       longevity: clampScore(longevity),
     },
+    scoreBreakdown,
     chemistryPoints: chemistryPoints.slice(0, 3),
     cautionPoints: cautionPoints.slice(0, 2),
     tips: tips.slice(0, 3),
