@@ -2,6 +2,7 @@ import React from 'react';
 import type { ElementKey } from '../../shared/types';
 import type { ApproachKey } from '../../engine/reactionSimulator';
 import { ELEMENT_META } from '../../engine/manse';
+import { APPROACH_ART, APPROACH_COLOR, ELEMENT_ART, roleFill, type IconPart } from '../iconArt';
 
 interface IconProps {
   className?: string;
@@ -54,189 +55,90 @@ export const ZetaSajuLogo: React.FC<IconProps> = ({ className = 'h-8 w-8' }) => 
   );
 };
 
+/** 아이콘 아트(iconArt.ts)를 SVG로 그린다 — PDF·PNG 리포트도 같은 데이터를 Canvas로 그린다 */
+const ArtSvg: React.FC<{ parts: IconPart[]; color: string; className?: string }> = ({ parts, color, className }) => (
+  <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+    {parts.map((p, i) => {
+      const { color: c, alpha } = roleFill(p.role, color);
+      return p.stroke ? (
+        <path key={i} d={p.d} fill="none" stroke={c} strokeOpacity={alpha} strokeWidth={p.stroke} strokeLinecap="round" strokeLinejoin="round" />
+      ) : (
+        <path key={i} d={p.d} fill={c} fillOpacity={alpha} />
+      );
+    })}
+  </svg>
+);
+
 /**
- * 5행 전용 듀오톤 글래스 배지 아이콘 (선명한 색감과 입체감)
+ * 오행 스티커: 새싹(목) · 불꽃(화) · 언덕(토) · 보석(금) · 물방울(수).
+ * 한자를 몰라도 바로 읽히는 그림이다 (표정은 넣지 않는다).
+ * 옆에 항상 글자 라벨이 붙으므로 화면 낭독기에는 숨긴다.
  */
 export const ElementEmblem: React.FC<{
   element: ElementKey;
   size?: 'sm' | 'md';
   className?: string;
 }> = ({ element, size = 'sm', className = '' }) => {
-  const meta = ELEMENT_META[element];
-  const color = meta.color;
-  const boxCls = size === 'md' ? 'h-7 w-7 rounded-lg' : 'h-5 w-5 rounded-md';
-  const svgCls = size === 'md' ? 'h-4 w-4' : 'h-3.5 w-3.5';
-
-  const renderGlyph = () => {
-    switch (element) {
-      case 'wood':
-        return (
-          <svg viewBox="0 0 24 24" fill="none" className={svgCls} aria-hidden="true">
-            <path
-              d="M19 4.5C12.5 4.5 7 9.2 7 16.5C13.8 16.5 19 11.5 19 4.5Z"
-              fill={color}
-              fillOpacity="0.28"
-              stroke={color}
-              strokeWidth="1.8"
-              strokeLinejoin="round"
-            />
-            <path d="M5.5 18.5L13.5 10.5" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
-          </svg>
-        );
-      case 'fire':
-        return (
-          <svg viewBox="0 0 24 24" fill="none" className={svgCls} aria-hidden="true">
-            <path
-              d="M12 3.2C15 7.1 18 10.1 18 14.2C18 17.7 15.3 20.5 12 20.5C8.7 20.5 6 17.7 6 14.2C6 10.1 9 7.1 12 3.2Z"
-              fill={color}
-              fillOpacity="0.26"
-              stroke={color}
-              strokeWidth="1.8"
-              strokeLinejoin="round"
-            />
-            <circle cx="12" cy="15" r="2.3" fill={color} />
-          </svg>
-        );
-      case 'earth':
-        return (
-          <svg viewBox="0 0 24 24" fill="none" className={svgCls} aria-hidden="true">
-            <path
-              d="M3.5 18L9.8 7.5L14.2 14.5L16.8 10.8L20.5 18H3.5Z"
-              fill={color}
-              fillOpacity="0.26"
-              stroke={color}
-              strokeWidth="1.8"
-              strokeLinejoin="round"
-            />
-          </svg>
-        );
-      case 'metal':
-        return (
-          <svg viewBox="0 0 24 24" fill="none" className={svgCls} aria-hidden="true">
-            <polygon
-              points="12,3.2 19.2,12 12,20.8 4.8,12"
-              fill={color}
-              fillOpacity="0.26"
-              stroke={color}
-              strokeWidth="1.8"
-              strokeLinejoin="round"
-            />
-            <path d="M12 7.5V16.5M8.5 12H15.5" stroke={color} strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
-        );
-      case 'water':
-        return (
-          <svg viewBox="0 0 24 24" fill="none" className={svgCls} aria-hidden="true">
-            <path
-              d="M12 3.5L17 11.2C18.1 13 18.3 15.3 17.2 17.2C16.1 19.1 14.2 20.3 12 20.3C9.8 20.3 7.9 19.1 6.8 17.2C5.7 15.3 5.9 13 7 11.2L12 3.5Z"
-              fill={color}
-              fillOpacity="0.26"
-              stroke={color}
-              strokeWidth="1.8"
-              strokeLinejoin="round"
-            />
-            <path d="M9.5 15.2C10.2 16.4 11.2 17 12.6 17" stroke={color} strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-        );
-    }
-  };
-
-  return (
-    <span
-      className={`inline-flex shrink-0 items-center justify-center border ${boxCls} ${className}`}
-      style={{
-        backgroundColor: `${color}1F`,
-        borderColor: `${color}45`,
-      }}
-      aria-hidden="true"
-    >
-      {renderGlyph()}
-    </span>
-  );
+  const art = ELEMENT_ART[element];
+  const color = ELEMENT_META[element].color;
+  if (size === 'md') {
+    return (
+      <span
+        className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${className}`}
+        style={{ backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)` }}
+        aria-hidden="true"
+      >
+        <ArtSvg parts={art.parts} color={color} className="h-7 w-7" />
+      </span>
+    );
+  }
+  return <ArtSvg parts={art.parts} color={color} className={`h-[18px] w-[18px] shrink-0 ${className}`} />;
 };
 
-/**
- * 대화 시뮬레이터 4종 태도 전용 듀오톤 아이콘
- */
-export const ApproachEmblem: React.FC<{ approach: ApproachKey; active?: boolean }> = ({
-  approach,
-  active = false,
-}) => {
-  const color =
-    approach === 'warm'
-      ? '#34D399'
-      : approach === 'direct'
-      ? '#FB7185'
-      : approach === 'pushpull'
-      ? '#A78BFA'
-      : '#38BDF8';
-
-  return (
-    <span
-      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border transition"
-      style={{
-        backgroundColor: active ? `${color}28` : `${color}14`,
-        borderColor: active ? `${color}66` : `${color}30`,
-      }}
-      aria-hidden="true"
-    >
-      {approach === 'warm' && (
-        <svg viewBox="0 0 20 20" fill="none" className="h-3.5 w-3.5">
-          <path
-            d="M10 16.2C10 16.2 4 12.4 4 7.8C4 5.9 5.5 4.5 7.3 4.5C8.5 4.5 9.5 5.1 10 6.1C10.5 5.1 11.5 4.5 12.7 4.5C14.5 4.5 16 5.9 16 7.8C16 12.4 10 16.2 10 16.2Z"
-            fill={color}
-            fillOpacity="0.35"
-            stroke={color}
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-          />
-        </svg>
-      )}
-      {approach === 'direct' && (
-        <svg viewBox="0 0 20 20" fill="none" className="h-3.5 w-3.5">
-          <path
-            d="M11 3L5 11H10L9 17L15 9H10L11 3Z"
-            fill={color}
-            fillOpacity="0.35"
-            stroke={color}
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-          />
-        </svg>
-      )}
-      {approach === 'pushpull' && (
-        <svg viewBox="0 0 20 20" fill="none" className="h-3.5 w-3.5">
-          <circle cx="7.5" cy="10" r="4" stroke={color} strokeWidth="1.6" fill={color} fillOpacity="0.25" />
-          <circle cx="12.5" cy="10" r="4" stroke={color} strokeWidth="1.6" />
-        </svg>
-      )}
-      {approach === 'deep' && (
-        <svg viewBox="0 0 20 20" fill="none" className="h-3.5 w-3.5">
-          <path
-            d="M13.5 4.2C9.8 4.6 7 7.7 7 11.5C7 14.2 8.5 16.5 10.8 17.6C6.9 17.5 3.8 14.3 3.8 10.3C3.8 6.4 7 3.2 11 3.2C11.9 3.2 12.7 3.5 13.5 4.2Z"
-            fill={color}
-            fillOpacity="0.35"
-            stroke={color}
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-          />
-        </svg>
-      )}
-    </span>
-  );
-};
+/** 대화 태도 스티커: 하트 찻잔 · 하트에 꽂힌 화살 · 자석(밀당) · 하트 말풍선(속마음) */
+export const ApproachEmblem: React.FC<{ approach: ApproachKey; active?: boolean }> = ({ approach, active = false }) => (
+  <span
+    className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-[background-color,filter,opacity] ${
+      active ? '' : 'opacity-70 saturate-[.6]'
+    }`}
+    style={{ backgroundColor: `color-mix(in srgb, ${APPROACH_COLOR[approach]} ${active ? 18 : 9}%, transparent)` }}
+    aria-hidden="true"
+  >
+    <ArtSvg parts={APPROACH_ART[approach].parts} color={APPROACH_COLOR[approach]} className="h-[22px] w-[22px]" />
+  </span>
+);
 
 /**
- * 인연 링 모티프 시크릿 카드 엠블럼
+ * 시크릿 카드 뒷면 부적. 안쪽 테두리 모서리에 매듭 문양, 위에 인연 링, 아래에 갖은자 숫자(壹·貳·參).
+ * 색은 모두 테마 토큰(CSS 변수)에서 가져온다.
  */
-export const TalismanEmblem: React.FC<IconProps> = ({ className = 'h-8 w-8' }) => (
-  <svg viewBox="0 0 40 40" fill="none" className={className} aria-hidden="true">
-    <rect x="6" y="4" width="28" height="32" rx="6" fill="#221E33" stroke="#9B7BFF" strokeOpacity="0.4" strokeWidth="1.4" />
-    <circle cx="17" cy="20" r="6" stroke="#EADAC0" strokeWidth="2.2" />
-    <circle cx="23" cy="20" r="6" stroke="#9B7BFF" strokeWidth="2.2" />
-    <path
-      d="M20 17.2L21.3 20L20 22.8L18.7 20L20 17.2Z"
-      fill="#FFFBF2"
-    />
+export const TalismanEmblem: React.FC<IconProps & { numeral?: string }> = ({
+  className = 'h-8 w-8',
+  numeral,
+}) => (
+  <svg viewBox="0 0 40 48" fill="none" className={className} aria-hidden="true">
+    <rect x="5" y="3" width="30" height="42" rx="5" style={{ fill: 'var(--color-surface-2)', stroke: 'color-mix(in srgb, var(--color-primary-soft) 45%, transparent)' }} strokeWidth="1.2" />
+    <rect x="8.5" y="6.5" width="23" height="35" rx="2.5" style={{ stroke: 'color-mix(in srgb, var(--color-champagne) 30%, transparent)' }} strokeWidth="0.7" />
+    {/* 모서리 매듭 */}
+    <g style={{ stroke: 'var(--color-champagne)' }} strokeWidth="0.9" strokeLinecap="round" opacity="0.6">
+      <path d="M8.5 10V6.5H12M31.5 10V6.5H28M8.5 38V41.5H12M31.5 38V41.5H28" />
+    </g>
+    <circle cx="17" cy="17.5" r="5.4" style={{ stroke: 'var(--color-champagne)' }} strokeWidth="1.9" />
+    <circle cx="23" cy="17.5" r="5.4" style={{ stroke: 'var(--color-primary-soft)' }} strokeWidth="1.9" />
+    <path d="M20 14.9L21.2 17.5L20 20.1L18.8 17.5L20 14.9Z" style={{ fill: 'var(--color-champagne-soft)' }} />
+    <path d="M14 26.5H26" style={{ stroke: 'color-mix(in srgb, var(--color-champagne) 35%, transparent)' }} strokeWidth="0.7" />
+    {numeral && (
+      <text
+        x="20"
+        y="37"
+        textAnchor="middle"
+        style={{ fill: 'var(--color-champagne)' }}
+        fontSize="9"
+        fontWeight="700"
+        fontFamily="'Noto Serif KR', serif"
+      >
+        {numeral}
+      </text>
+    )}
   </svg>
 );
