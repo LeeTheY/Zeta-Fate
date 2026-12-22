@@ -3,6 +3,7 @@ import type {
   ElementKey,
   ExtractedCharacter,
   ParsedBirth,
+  Pillar,
   SajuProfile,
 } from '../shared/types';
 import {
@@ -15,6 +16,7 @@ import {
   isValidSolarDate,
   mod,
   STEMS,
+  BRANCHES,
   TEN_GOD_META,
 } from './manse';
 
@@ -163,6 +165,10 @@ export function buildCharacterSaju(params: {
   character: ExtractedCharacter;
   override?: CharacterBirthOverride;
   referenceYear?: number;
+  /** 나이 정보가 없을 때 쓸 출생 연도 = 사용자와 동갑으로 맞춘다 (필수: 25세 같은 임의 가정을 두지 않는다) */
+  sameAgeYear: number;
+  /** 사용자의 실제 년주. 입춘 전 출생이면 달력 연도와 간지가 달라서, 생일 없는 캐릭터의 띠는 이것을 그대로 쓴다 */
+  sameAgeYearPillar?: Pick<Pillar, 'stem' | 'branch'>;
 }): SajuProfile {
   const {
     plotId,
@@ -171,6 +177,8 @@ export function buildCharacterSaju(params: {
     character,
     override,
     referenceYear = new Date().getFullYear(),
+    sameAgeYear,
+    sameAgeYearPillar,
   } = params;
 
   const safeName = (character?.name ?? '').trim() || '제타 캐릭터';
@@ -191,14 +199,21 @@ export function buildCharacterSaju(params: {
   const parsedAge = character.parsedAge ?? parseAgeFromText(combinedText);
 
   if (parsedBirth && isValidSolarDate(parsedBirth.year ?? 2000, parsedBirth.month, parsedBirth.day)) {
-    const inferredYear = parsedBirth.year ?? (parsedAge ? referenceYear - parsedAge : referenceYear - 25);
-    const label = parsedBirth.year
-      ? `${parsedBirth.year}.${String(parsedBirth.month).padStart(2, '0')}.${String(parsedBirth.day).padStart(2, '0')}`
-      : `${parsedBirth.month}월 ${parsedBirth.day}일${parsedAge ? ` (${parsedAge}세 기준)` : ''}`;
+    // 연도가 없으면 나이로, 나이도 없으면 사용자와 동갑으로 계산한다
+    const sameAge = !parsedBirth.year && !parsedAge;
+    const inferredYear = parsedBirth.year ?? (parsedAge ? referenceYear - parsedAge : sameAgeYear);
+    // 2월 29일 생일인데 정한 연도가 평년이면 2월 28일로 계산하고 라벨에 밝힌다
+    const leapShift = !isValidSolarDate(inferredYear, parsedBirth.month, parsedBirth.day);
+    const day = leapShift ? parsedBirth.day - 1 : parsedBirth.day;
+    const label =
+      (parsedBirth.year
+        ? `${parsedBirth.year}.${String(parsedBirth.month).padStart(2, '0')}.${String(parsedBirth.day).padStart(2, '0')}`
+        : `${parsedBirth.month}월 ${parsedBirth.day}일${parsedAge ? ` (${parsedAge}세 기준)` : sameAge ? ' (나이 정보 없음 · 나와 동갑으로 계산)' : ''}`) +
+      (leapShift ? ` · ${inferredYear}년은 평년이라 ${parsedBirth.month}월 ${day}일로 계산` : '');
     return calculateSajuFromBirth({
       year: inferredYear,
       month: parsedBirth.month,
-      day: parsedBirth.day,
+      day,
       source: 'profile_birth',
       birthLabel: label,
     });
@@ -233,22 +248,41 @@ export function buildCharacterSaju(params: {
 
   const primaryEl = sortedElements[0];
   const secondaryEl = sortedElements[1];
-  const tertiaryEl = sortedElements[2];
 
   const yinHits = YIN_KEYWORDS.filter((k) => combinedText.includes(k)).length;
   const yangHits = YANG_KEYWORDS.filter((k) => combinedText.includes(k)).length;
   const isYin = yinHits === yangHits ? (seed & 1) === 1 : yinHits > yangHits;
 
+  // 60갑자는 천간·지지 인덱스의 홀짝이 같아야 성립한다 (갑축·갑미 같은 조합은 존재하지 않음)
+  const sameParity = (stemIdx: number, candidates: number[]) => {
+    const ok = candidates.filter((b) => b % 2 === stemIdx % 2);
+    return ok.length > 0 ? ok : candidates;
+  };
+
   const dayStemIdx = ELEMENT_STEM_INDICES[primaryEl][isYin ? 1 : 0];
-  const dayBranchCandidates = ELEMENT_BRANCH_INDICES[secondaryEl];
+  const dayBranchCandidates = sameParity(dayStemIdx, ELEMENT_BRANCH_INDICES[secondaryEl]);
   const dayBranchIdx = dayBranchCandidates[mod(seed, dayBranchCandidates.length)];
 
-  const monthStemIdx = ELEMENT_STEM_INDICES[secondaryEl][mod(seed >> 2, 2)];
+  // 년주(띠): 나이가 있으면 그해 간지, 없으면 사용자와 동갑 (사용자 년주가 있으면 그 간지 그대로)
+  let yearStemIdx: number;
+  let yearBranchIdx: number;
+  const userStemIdx = sameAgeYearPillar ? STEMS.findIndex((s) => s.ko === sameAgeYearPillar.stem) : -1;
+  const userBranchIdx = sameAgeYearPillar ? BRANCHES.findIndex((b) => b.ko === sameAgeYearPillar.branch) : -1;
+  if (!parsedAge && userStemIdx >= 0 && userBranchIdx >= 0) {
+    // 나이가 없으면 띠를 사용자 년주 그대로 (입춘 전 출생도 사용자와 같은 간지가 되도록)
+    yearStemIdx = userStemIdx;
+    yearBranchIdx = userBranchIdx;
+  } else {
+    const birthYear = parsedAge ? referenceYear - parsedAge : sameAgeYear;
+    const cycle = mod(birthYear - 4, 60);
+    yearStemIdx = cycle % 10;
+    yearBranchIdx = cycle % 12;
+  }
+
+  // 월주: 월지는 주 오행 계절, 월간은 년간 기준 월두법(갑기년 병인월)으로 맞춘다
   const monthBranchCandidates = ELEMENT_BRANCH_INDICES[primaryEl];
   const monthBranchIdx = monthBranchCandidates[mod(seed >> 3, monthBranchCandidates.length)];
-
-  const yearStemIdx = ELEMENT_STEM_INDICES[tertiaryEl][mod(seed >> 4, 2)];
-  const yearBranchIdx = parsedAge ? mod(referenceYear - parsedAge - 4, 12) : mod(seed >> 5, 12);
+  const monthStemIdx = mod((yearStemIdx % 5) * 2 + 2 + mod(monthBranchIdx - 2, 12), 10);
 
   const dayRaw = buildPillar(dayStemIdx, dayBranchIdx);
   const yearP = attachTenGods(dayRaw, buildPillar(yearStemIdx, yearBranchIdx));
@@ -278,6 +312,6 @@ export function buildCharacterSaju(params: {
     dopamineMatchDesc: domMeta.dopamineMatch,
     source: 'trait_inferred',
     matchedKeywords: matchedKeywords.slice(0, 6),
-    birthLabel: parsedAge ? `${parsedAge}세 · 기질 분석` : '기질 분석',
+    birthLabel: parsedAge ? `${parsedAge}세 기준` : '나이 정보 없음 · 띠는 나와 동갑으로 계산',
   };
 }

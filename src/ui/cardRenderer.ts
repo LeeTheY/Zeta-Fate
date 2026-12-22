@@ -1,3 +1,4 @@
+import { SHORT_NOTICE } from '../shared/notices';
 import type { CompatibilityResult, SajuProfile } from '../shared/types';
 import { ELEMENT_META } from '../engine/manse';
 
@@ -215,7 +216,9 @@ export async function downloadTalismanCard(params: {
 
   ctx.fillStyle = '#71717A';
   ctx.font = '500 14px Pretendard, sans-serif';
-  ctx.fillText('zeta-ai.io · 제타 인연록 (Zeta Fate)', 68, H - 50);
+  ctx.fillText('zeta-ai.io · 제타 인연록 (Zeta Fate)', 68, H - 66);
+  ctx.font = '400 12px Pretendard, sans-serif';
+  ctx.fillText(SHORT_NOTICE.card, 68, H - 46);
 
   const link = document.createElement('a');
   link.download = `zeta-fate-${characterName.replace(/[^\w가-힣]/g, '_')}-${compatibility.score}.png`;

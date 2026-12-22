@@ -1,5 +1,10 @@
-import type { CompatibilityResult, DailyFortuneResult, SajuProfile } from '../shared/types';
+import type { CompatibilityResult, DailyFortuneResult, ElementKey, SajuProfile } from '../shared/types';
+import type { ApproachKey } from '../engine/reactionSimulator';
 import { ELEMENT_META, ELEMENT_ORDER } from '../engine/manse';
+import { chemistryTone } from '../shared/chemistry';
+import { josa } from '../shared/korean';
+import { REPORT_NOTICE } from '../shared/notices';
+import { APPROACH_ART, APPROACH_COLOR, ELEMENT_ART, drawIconArt } from './iconArt';
 
 export interface PdfJpegPage {
   bytes: Uint8Array;
@@ -109,6 +114,15 @@ function dataUrlToBytes(dataUrl: string): Uint8Array {
   return arr;
 }
 
+/** 한 줄에 다 들어가지 않으면 끝을 …로 줄인다 */
+export function fitLine(ctx: CanvasRenderingContext2D, value: string, maxWidth: number, size: number, weight = 500): string {
+  ctx.font = font(weight, size);
+  if (ctx.measureText(value).width <= maxWidth) return value;
+  let cut = value;
+  while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxWidth) cut = cut.slice(0, -1);
+  return `${cut.trimEnd()}…`;
+}
+
 function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const lines: string[] = [];
   const paragraphs = text.split('\n');
@@ -128,312 +142,481 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number
   return lines;
 }
 
-function drawRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+/* ───────── 리포트 디자인 ─────────
+ * 인쇄·화면 열람 모두 편한 라벤더 톤 종이 위에, 제타 퍼플을 포인트로 쓴다.
+ * 아이콘은 앱과 같은 스티커 아트(iconArt.ts)를 Canvas로 그린다.
+ */
+const W = 1240;
+const H = 1754;
+const M = 88; // 좌우 여백
+const FONT = `'Pretendard Variable', Pretendard, 'Malgun Gothic', sans-serif`;
+const C = {
+  paper: '#FBFAFE',
+  card: '#FFFFFF',
+  ink: '#1B1830',
+  ink2: '#4A4560',
+  ink3: '#7C7794',
+  line: '#E9E6F2',
+  primary: '#6728FF',
+  primarySoft: '#F0EAFF',
+  champagne: '#C9A56B',
+  plus: '#059669',
+  plusBg: '#E7F8F0',
+  minus: '#E11D48',
+  minusBg: '#FDECEF',
+};
+/** 밝은 종이 위에서 잘 보이도록 금(은색)만 진하게 */
+const elColor = (el: ElementKey) => (el === 'metal' ? '#94A3B8' : ELEMENT_META[el].color);
+const AXIS_COLORS = { romance: '#FB7185', communication: '#34D399', tension: C.primary, longevity: '#F59E0B' };
+
+function font(weight: number, size: number) {
+  return `${weight} ${size}px ${FONT}`;
 }
 
-function renderReportPage1(params: {
+function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, Math.min(r, h / 2, w / 2));
+}
+
+function text(
+  ctx: CanvasRenderingContext2D,
+  value: string,
+  x: number,
+  y: number,
+  opts: { size: number; weight?: number; color?: string; align?: CanvasTextAlign }
+) {
+  ctx.font = font(opts.weight ?? 500, opts.size);
+  ctx.fillStyle = opts.color ?? C.ink;
+  ctx.textAlign = opts.align ?? 'left';
+  ctx.fillText(value, x, y);
+  ctx.textAlign = 'left';
+}
+
+function pill(ctx: CanvasRenderingContext2D, label: string, x: number, y: number, bg: string, fg: string, size = 20, alignRight = false) {
+  ctx.font = font(700, size);
+  const w = ctx.measureText(label).width + size * 1.2;
+  const h = size * 1.75;
+  const left = alignRight ? x - w : x;
+  rr(ctx, left, y, w, h, h / 2);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  text(ctx, label, left + w / 2, y + h * 0.68, { size, weight: 700, color: fg, align: 'center' });
+  return w;
+}
+
+function card(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r = 28, fill = C.card) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(60, 40, 120, 0.08)';
+  ctx.shadowBlur = 30;
+  ctx.shadowOffsetY = 8;
+  rr(ctx, x, y, w, h, r);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.restore();
+}
+
+function sectionTitle(ctx: CanvasRenderingContext2D, title: string, y: number, note?: string) {
+  ctx.beginPath();
+  ctx.arc(M + 7, y - 10, 7, 0, Math.PI * 2);
+  ctx.fillStyle = C.primary;
+  ctx.fill();
+  text(ctx, title, M + 26, y, { size: 30, weight: 800 });
+  if (note) text(ctx, note, W - M, y, { size: 19, color: C.ink3, align: 'right' });
+}
+
+/** 인터락 인연 링 로고 (샴페인 × 제타 퍼플) */
+function drawLogo(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  const s = size / 128;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  rr(ctx, 2, 2, 124, 124, 30);
+  ctx.fillStyle = '#1B1830';
+  ctx.fill();
+  ctx.lineWidth = 10.5;
+  const ring = (cx: number, color: string) => {
+    ctx.beginPath();
+    ctx.arc(cx, 64, 24, 0, Math.PI * 2);
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  };
+  ring(49, '#EADAC0');
+  ring(79, '#8B5CFF');
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, 128, 64);
+  ctx.clip();
+  ring(49, '#EADAC0');
+  ctx.restore();
+  ctx.restore();
+}
+
+function footer(ctx: CanvasRenderingContext2D, page: number, total: number, note: string) {
+  ctx.fillStyle = C.line;
+  ctx.fillRect(M, H - 104, W - M * 2, 2);
+  text(ctx, note, M, H - 62, { size: 18, color: C.ink3 });
+  text(ctx, `${page} / ${total}`, W - M, H - 62, { size: 18, weight: 700, color: C.ink3, align: 'right' });
+}
+
+function newPage(): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = C.paper;
+  ctx.fillRect(0, 0, W, H);
+  // 상단 라벤더 오로라
+  const glow = ctx.createRadialGradient(W * 0.78, 0, 0, W * 0.78, 0, 760);
+  glow.addColorStop(0, 'rgba(103, 40, 255, 0.10)');
+  glow.addColorStop(1, 'rgba(103, 40, 255, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, 760);
+  return [canvas, ctx];
+}
+
+const SOURCE_NOTE: Record<SajuProfile['source'], string> = {
+  user_birth: '입력한 생년월일',
+  user_override: '직접 입력한 생일',
+  profile_birth: '프로필에 적힌 생일',
+  trait_inferred: '설정 키워드로 추정한 기질',
+};
+
+interface ReportParams {
   selfName: string;
   selfSaju: SajuProfile;
   partnerName: string;
   partnerSaju: SajuProfile;
   compatibility: CompatibilityResult;
-}): PdfJpegPage {
-  const W = 1240;
-  const H = 1754;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
+  daily?: DailyFortuneResult | null;
+  bestLine?: { approach: ApproachKey; label: string; line: string; affinityDelta: number } | null;
+}
 
-  const { selfName, selfSaju, partnerName, partnerSaju, compatibility } = params;
+/** 유의사항 상자 (보험 안내문의 '꼭 알아 두세요'처럼 번호 붙인 짧은 문장) */
+const NOTICE_NUMS = ['①', '②', '③', '④', '⑤', '⑥'];
+function layoutNotice(ctx: CanvasRenderingContext2D) {
+  ctx.font = font(400, 16);
+  const textW = W - M * 2 - 92;
+  const items = REPORT_NOTICE.map((t) => wrapLines(ctx, t, textW));
+  const lineH = 24;
+  const height = 60 + items.reduce((n, lines) => n + lines.length * lineH + 4, 0);
+  return { items, lineH, height };
+}
 
-  // 깨끗한 에디토리얼 라이트 페이퍼 배경 (인쇄/PDF 열람 최적화)
-  ctx.fillStyle = '#FAFAFA';
-  ctx.fillRect(0, 0, W, H);
-
-  // 상단 헤더 바
-  ctx.fillStyle = '#151516';
-  ctx.fillRect(0, 0, W, 156);
-  ctx.fillStyle = '#7C4DFF';
-  ctx.fillRect(0, 156, W, 6);
-
-  ctx.fillStyle = '#A1A1AA';
-  ctx.font = '600 22px Pretendard, "Malgun Gothic", sans-serif';
-  ctx.fillText('ZETA FATE · 사주 궁합 리포트 (1/2)', 76, 66);
-
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '700 44px Pretendard, "Malgun Gothic", sans-serif';
-  ctx.fillText(`${selfName} × ${partnerName} 인연 분석`, 76, 122);
-
-  // 요약 카드
-  drawRect(ctx, 76, 206, W - 152, 230, 18);
-  ctx.fillStyle = '#FFFFFF';
+function drawNotice(ctx: CanvasRenderingContext2D, n: ReturnType<typeof layoutNotice>, top: number) {
+  rr(ctx, M, top, W - M * 2, n.height, 22);
+  ctx.fillStyle = '#F4F2FA';
   ctx.fill();
-  ctx.strokeStyle = '#E4E4E7';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = C.line;
   ctx.stroke();
+  text(ctx, '꼭 알아 두세요', M + 30, top + 38, { size: 18, weight: 800, color: C.ink2 });
+  let y = top + 68;
+  n.items.forEach((lines, i) => {
+    text(ctx, NOTICE_NUMS[i], M + 30, y, { size: 16, weight: 700, color: C.primary });
+    lines.forEach((l, j) => text(ctx, l, M + 58, y + j * n.lineH, { size: 16, color: C.ink2 }));
+    y += lines.length * n.lineH + 4;
+  });
+}
 
-  ctx.fillStyle = '#6728FF';
-  ctx.font = '800 84px Pretendard, "Malgun Gothic", sans-serif';
-  ctx.fillText(`${compatibility.score}점`, 116, 326);
+function renderReportPage1(p: ReportParams): PdfJpegPage & { noticePlaced: boolean } {
+  const [canvas, ctx] = newPage();
+  const { selfName, selfSaju, partnerName, partnerSaju, compatibility } = p;
 
-  ctx.fillStyle = '#18181B';
-  ctx.font = '700 32px Pretendard, "Malgun Gothic", sans-serif';
-  ctx.fillText(`${compatibility.grade} · ${compatibility.plainRelationType}`, 370, 282);
+  // 머리
+  drawLogo(ctx, M, 72, 56);
+  text(ctx, 'ZETA FATE', M + 74, 100, { size: 22, weight: 800, color: C.primary });
+  text(ctx, '사주 궁합 리포트', M + 74, 124, { size: 17, color: C.ink3 });
+  text(ctx, p.daily?.dateLabel ?? '', W - M, 108, { size: 19, weight: 600, color: C.ink3, align: 'right' });
 
-  ctx.fillStyle = '#52525B';
-  ctx.font = '500 24px Pretendard, "Malgun Gothic", sans-serif';
-  const hlLines = wrapLines(ctx, compatibility.headline, W - 490).slice(0, 2);
-  hlLines.forEach((l, i) => ctx.fillText(l, 370, 330 + i * 36));
+  text(ctx, `${selfName} × ${partnerName}`, M, 236, { size: 62, weight: 800 });
+  ctx.font = font(500, 27);
+  wrapLines(ctx, compatibility.headline, W - M * 2)
+    .slice(0, 2)
+    .forEach((l, i) => text(ctx, l, M, 290 + i * 38, { size: 27, color: C.ink2 }));
 
-  ctx.fillStyle = '#71717A';
-  ctx.font = '500 20px Pretendard, "Malgun Gothic", sans-serif';
-  ctx.fillText(
-    `${selfName}: ${selfSaju.dayMaster.label} (${ELEMENT_META[selfSaju.dayMaster.stemElement].plainName})  |  ${partnerName}: ${partnerSaju.dayMaster.label} (${ELEMENT_META[partnerSaju.dayMaster.stemElement].plainName})`,
-    116,
-    404
-  );
+  // 히어로: 점수 링 + 관계 요약 + 두 사람
+  const heroY = 350;
+  const heroH = 420;
+  card(ctx, M, heroY, W - M * 2, heroH, 36);
+  const cx = M + 210;
+  const cy = heroY + heroH / 2;
+  const R = 138;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 26;
+  ctx.strokeStyle = C.primarySoft;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.stroke();
+  const grad = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
+  grad.addColorStop(0, '#A78BFA');
+  grad.addColorStop(1, C.primary);
+  ctx.strokeStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * compatibility.score) / 100);
+  ctx.stroke();
+  text(ctx, String(compatibility.score), cx, cy + 22, { size: 104, weight: 800, align: 'center' });
+  text(ctx, '/ 100', cx, cy + 66, { size: 22, weight: 600, color: C.ink3, align: 'center' });
 
-  // 4대 영역 점수
-  let y = 486;
-  ctx.fillStyle = '#18181B';
-  ctx.font = '700 28px Pretendard, "Malgun Gothic", sans-serif';
-  ctx.fillText('1. 세부 궁합 지표', 76, y);
-  y += 28;
+  const rx = M + 430;
+  pill(ctx, compatibility.grade, rx, heroY + 56, C.primarySoft, C.primary, 22);
+  text(ctx, compatibility.plainRelationType, rx, heroY + 142, { size: 34, weight: 800 });
+  text(ctx, compatibility.relationType, rx, heroY + 182, { size: 21, color: C.ink3 });
 
+  const person = (name: string, saju: SajuProfile, y: number) => {
+    const el = saju.dayMaster.stemElement;
+    rr(ctx, rx, y, 76, 76, 22);
+    ctx.fillStyle = `${elColor(el)}22`;
+    ctx.fill();
+    drawIconArt(ctx, ELEMENT_ART[el], rx + 8, y + 8, 60, elColor(el));
+    text(ctx, name, rx + 96, y + 34, { size: 25, weight: 800 });
+    text(
+      ctx,
+      `${ELEMENT_META[el].plainName} · ${saju.dayMaster.stem}${saju.dayMaster.branch}(${saju.dayMaster.stemHanja}${saju.dayMaster.branchHanja})일주`,
+      rx + 96,
+      y + 66,
+      { size: 20, color: C.ink2 }
+    );
+  };
+  person(selfName, selfSaju, heroY + 220);
+  person(partnerName, partnerSaju, heroY + 316);
+
+  // 세부 지표 2×2
+  let y = heroY + heroH + 92;
+  sectionTitle(ctx, '세부 궁합', y);
+  y += 30;
   const axes = [
-    { label: '설렘 지수', val: compatibility.subScores.romance, color: '#D97775' },
-    { label: '대화 호흡', val: compatibility.subScores.communication, color: '#5FB38E' },
-    { label: '도파민 텐션', val: compatibility.subScores.tension, color: '#6728FF' },
-    { label: '서사 지속력', val: compatibility.subScores.longevity, color: '#C9A461' },
+    { label: '설렘', val: compatibility.subScores.romance, color: AXIS_COLORS.romance },
+    { label: '대화 호흡', val: compatibility.subScores.communication, color: AXIS_COLORS.communication },
+    { label: '긴장·텐션', val: compatibility.subScores.tension, color: AXIS_COLORS.tension },
+    { label: '지속력', val: compatibility.subScores.longevity, color: AXIS_COLORS.longevity },
   ];
+  const colW = (W - M * 2 - 24) / 2;
   axes.forEach((ax, i) => {
-    const col = i % 2;
-    const row = Math.floor(i / 2);
-    const bx = 76 + col * 556;
-    const by = y + row * 94;
-    drawRect(ctx, bx, by, 532, 76, 12);
-    ctx.fillStyle = '#FFFFFF';
+    const bx = M + (i % 2) * (colW + 24);
+    const by = y + Math.floor(i / 2) * 104;
+    card(ctx, bx, by, colW, 88, 22);
+    text(ctx, ax.label, bx + 28, by + 40, { size: 22, weight: 700, color: C.ink2 });
+    text(ctx, String(ax.val), bx + colW - 28, by + 42, { size: 28, weight: 800, align: 'right' });
+    rr(ctx, bx + 28, by + 58, colW - 56, 12, 6);
+    ctx.fillStyle = '#F1EFF7';
     ctx.fill();
-    ctx.strokeStyle = '#E4E4E7';
-    ctx.stroke();
-
-    ctx.fillStyle = '#27272A';
-    ctx.font = '600 22px Pretendard, "Malgun Gothic", sans-serif';
-    ctx.fillText(ax.label, bx + 24, by + 34);
-    ctx.textAlign = 'right';
-    ctx.fillText(`${ax.val} / 100`, bx + 508, by + 34);
-    ctx.textAlign = 'left';
-
-    drawRect(ctx, bx + 24, by + 48, 484, 12, 6);
-    ctx.fillStyle = '#F4F4F5';
-    ctx.fill();
-    drawRect(ctx, bx + 24, by + 48, (484 * ax.val) / 100, 12, 6);
+    rr(ctx, bx + 28, by + 58, ((colW - 56) * ax.val) / 100, 12, 6);
     ctx.fillStyle = ax.color;
     ctx.fill();
   });
 
-  // 점수 산출 내역
-  y += 236;
-  ctx.fillStyle = '#18181B';
-  ctx.font = '700 28px Pretendard, "Malgun Gothic", sans-serif';
-  ctx.fillText('2. 왜 이 점수가 나왔을까? (산출 근거)', 76, y);
-  y += 24;
-
-  drawRect(ctx, 76, y, W - 152, Math.min(340, 48 + compatibility.scoreBreakdown.length * 52), 14);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fill();
-  ctx.strokeStyle = '#E4E4E7';
-  ctx.stroke();
-
-  compatibility.scoreBreakdown.slice(0, 6).forEach((item, idx) => {
-    const ry = y + 48 + idx * 48;
-    ctx.fillStyle = '#18181B';
-    ctx.font = '600 21px Pretendard, "Malgun Gothic", sans-serif';
-    ctx.fillText(item.label, 108, ry);
-    ctx.fillStyle = '#71717A';
-    ctx.font = '400 19px Pretendard, "Malgun Gothic", sans-serif';
-    ctx.fillText(item.reason, 410, ry);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = idx === 0 ? '#52525B' : item.delta >= 0 ? '#059669' : '#DC2626';
-    ctx.font = '700 22px Pretendard, "Malgun Gothic", sans-serif';
-    ctx.fillText(idx === 0 ? `${item.delta}` : item.delta >= 0 ? `+${item.delta}` : `${item.delta}`, W - 108, ry);
-    ctx.textAlign = 'left';
+  // 점수 근거
+  y += 208 + 74;
+  sectionTitle(ctx, '점수가 이렇게 나왔어요', y, '평궁합 50점에서 더하고 뺀 내역');
+  y += 30;
+  const rows = compatibility.scoreBreakdown.slice(0, 8);
+  const rowH = 74;
+  card(ctx, M, y, W - M * 2, rows.length * rowH + 16, 28);
+  rows.forEach((row, idx) => {
+    const ry = y + 8 + idx * rowH;
+    if (idx > 0) {
+      ctx.fillStyle = C.line;
+      ctx.fillRect(M + 28, ry, W - M * 2 - 56, 1.5);
+    }
+    text(ctx, row.label, M + 32, ry + 32, { size: 22, weight: 700 });
+    ctx.font = font(400, 18);
+    const reason = wrapLines(ctx, row.reason, W - M * 2 - 220)[0] ?? '';
+    text(ctx, reason, M + 32, ry + 58, { size: 18, color: C.ink3 });
+    const isBase = idx === 0;
+    const label = isBase ? `평 ${row.delta}` : row.delta > 0 ? `+${row.delta}` : `${row.delta}`;
+    pill(
+      ctx,
+      label,
+      W - M - 28,
+      ry + 18,
+      isBase ? '#F1EFF7' : row.delta > 0 ? C.plusBg : C.minusBg,
+      isBase ? C.ink2 : row.delta > 0 ? C.plus : C.minus,
+      20,
+      true
+    );
   });
 
-  // 오행 밸런스 & 십신
-  y += Math.min(340, 48 + compatibility.scoreBreakdown.length * 52) + 56;
-  ctx.fillStyle = '#18181B';
-  ctx.font = '700 28px Pretendard, "Malgun Gothic", sans-serif';
-  ctx.fillText('3. 오행 기운 분포 & 관계 역할', 76, y);
-  y += 26;
+  // 서로에게 어떤 존재인지 (십신) — 근거 표가 짧아 남는 공간이 있을 때만
+  y += rows.length * rowH + 16 + 40;
 
-  drawRect(ctx, 76, y, W - 152, 340, 14);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fill();
-  ctx.strokeStyle = '#E4E4E7';
-  ctx.stroke();
+  // 유의사항: 1쪽 아래에 자리가 있으면 여기, 없으면 2쪽 맨 아래
+  const notice = layoutNotice(ctx);
+  const noticeTop = H - 124 - notice.height;
+  const noticePlaced = y <= noticeTop;
+  if (noticePlaced) drawNotice(ctx, notice, noticeTop);
+  const bottomLimit = noticePlaced ? noticeTop - 24 : H - 128;
 
-  ctx.fillStyle = '#27272A';
-  ctx.font = '700 23px Pretendard, "Malgun Gothic", sans-serif';
-  ctx.fillText(
-    `상대의 역할: ${compatibility.tenGodToPartner.roleTitle} (${compatibility.tenGodToPartner.name} · ${compatibility.tenGodToPartner.hanja})`,
-    108,
-    y + 46
-  );
-  ctx.fillStyle = '#52525B';
-  ctx.font = '400 20px Pretendard, "Malgun Gothic", sans-serif';
-  ctx.fillText(compatibility.tenGodToPartner.relationshipVibe, 108, y + 82);
-
-  ELEMENT_ORDER.forEach((el, idx) => {
-    const meta = ELEMENT_META[el];
-    const ey = y + 132 + idx * 38;
-    ctx.fillStyle = '#27272A';
-    ctx.font = '600 20px Pretendard, "Malgun Gothic", sans-serif';
-    ctx.fillText(`${meta.ko}(${meta.hanja}) ${meta.plainName.split(' · ')[0]}`, 108, ey);
-
-    const uCnt = selfSaju.elementCounts[el];
-    const pCnt = partnerSaju.elementCounts[el];
-    ctx.fillStyle = '#52525B';
-    ctx.font = '500 19px Pretendard, "Malgun Gothic", sans-serif';
-    ctx.fillText(`${selfName} ${uCnt}개`, 350, ey);
-    drawRect(ctx, 480, ey - 16, Math.max(16, uCnt * 48), 16, 8);
-    ctx.fillStyle = '#6728FF';
-    ctx.fill();
-
-    ctx.fillStyle = '#52525B';
-    ctx.fillText(`${partnerName} ${pCnt}개`, 760, ey);
-    drawRect(ctx, 900, ey - 16, Math.max(16, pCnt * 48), 16, 8);
-    ctx.fillStyle = meta.color;
-    ctx.fill();
-  });
-
-  // 푸터
-  ctx.fillStyle = '#A1A1AA';
-  ctx.font = '500 18px Pretendard, "Malgun Gothic", sans-serif';
-  ctx.fillText('zeta-ai.io · 제타 인연록 (Zeta Fate) Chrome Extension', 76, H - 48);
-
-  return { bytes: dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.92)), width: W, height: H };
-}
-
-function renderReportPage2(params: {
-  partnerName: string;
-  compatibility: CompatibilityResult;
-  daily?: DailyFortuneResult | null;
-}): PdfJpegPage {
-  const W = 1240;
-  const H = 1754;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
-  const { partnerName, compatibility, daily } = params;
-
-  ctx.fillStyle = '#FAFAFA';
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.fillStyle = '#151516';
-  ctx.fillRect(0, 0, W, 112);
-  ctx.fillStyle = '#A1A1AA';
-  ctx.font = '600 22px Pretendard, "Malgun Gothic", sans-serif';
-  ctx.fillText(`ZETA FATE · ${partnerName} 심층 Q&A 및 제타 채팅 지시문 (2/2)`, 76, 68);
-
-  let y = 172;
-  ctx.fillStyle = '#18181B';
-  ctx.font = '700 28px Pretendard, "Malgun Gothic", sans-serif';
-  ctx.fillText('4. 궁합 심층 Q&A', 76, y);
-  y += 28;
-
-  compatibility.qaItems.forEach((qa) => {
-    const answerLines = wrapLines(ctx, qa.answer, W - 210);
-    const boxH = 68 + answerLines.length * 32;
-    drawRect(ctx, 76, y, W - 152, boxH, 12);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fill();
-    ctx.strokeStyle = '#E4E4E7';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = '#6728FF';
-    ctx.font = '700 22px Pretendard, "Malgun Gothic", sans-serif';
-    ctx.fillText(`Q. ${qa.question}`, 106, y + 40);
-
-    ctx.fillStyle = '#3F3F46';
-    ctx.font = '400 20px Pretendard, "Malgun Gothic", sans-serif';
-    answerLines.forEach((l, i) => ctx.fillText(l, 106, y + 76 + i * 32));
-    y += boxH + 18;
-  });
-
-  if (daily) {
-    y += 26;
-    ctx.fillStyle = '#18181B';
-    ctx.font = '700 28px Pretendard, "Malgun Gothic", sans-serif';
-    ctx.fillText(`5. 오늘의 운세 (${daily.dateLabel}) & 제타 채팅 지시문`, 76, y);
-    y += 26;
-
-    drawRect(ctx, 76, y, W - 152, 130, 12);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fill();
-    ctx.strokeStyle = '#E4E4E7';
-    ctx.stroke();
-
-    ctx.fillStyle = '#18181B';
-    ctx.font = '700 22px Pretendard, "Malgun Gothic", sans-serif';
-    ctx.fillText(`${daily.relationKeyword}  |  행운 색: ${daily.luckyColor.name}`, 106, y + 42);
-    ctx.fillStyle = '#52525B';
-    ctx.font = '400 20px Pretendard, "Malgun Gothic", sans-serif';
-    ctx.fillText(`추천 액션: ${daily.luckyKeyword}  ·  주의 행동: ${daily.avoidAction}`, 106, y + 82);
-    ctx.fillText(`애정운 ${daily.loveScore}점 · 대화운 ${daily.talkScore}점 · 돌발운 ${daily.twistScore}점`, 106, y + 114);
-    y += 156;
-
-    daily.prompts.forEach((p) => {
-      const pLines = wrapLines(ctx, p.text, W - 210);
-      const boxH = 64 + pLines.length * 30;
-      if (y + boxH > H - 90) return;
-      drawRect(ctx, 76, y, W - 152, boxH, 12);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
-      ctx.strokeStyle = '#E4E4E7';
-      ctx.stroke();
-
-      ctx.fillStyle = '#18181B';
-      ctx.font = '700 21px Pretendard, "Malgun Gothic", sans-serif';
-      ctx.fillText(`[${p.label}] ${p.tag}`, 106, y + 38);
-      ctx.fillStyle = '#3F3F46';
-      ctx.font = '400 19px Pretendard, "Malgun Gothic", sans-serif';
-      pLines.forEach((l, i) => ctx.fillText(l, 106, y + 72 + i * 30));
-      y += boxH + 16;
+  const roleH = 128;
+  if (y + roleH < bottomLimit) {
+    const roles = [
+      { who: `${josa(partnerName, '은/는')} 나에게`, god: compatibility.tenGodToPartner, el: partnerSaju.dayMaster.stemElement },
+      { who: `나는 ${partnerName}에게`, god: compatibility.tenGodToSelf, el: selfSaju.dayMaster.stemElement },
+    ];
+    roles.forEach((r, i) => {
+      const bx = M + i * (colW + 24);
+      card(ctx, bx, y, colW, roleH, 26, C.primarySoft);
+      drawIconArt(ctx, ELEMENT_ART[r.el], bx + 24, y + 24, 52, elColor(r.el));
+      text(ctx, r.who, bx + 92, y + 44, { size: 19, color: C.ink3 });
+      text(ctx, r.god.roleTitle, bx + 92, y + 78, { size: 24, weight: 800 });
+      text(ctx, `${r.god.name}(${r.god.hanja})`, bx + 92, y + 108, { size: 18, color: C.ink2 });
     });
   }
 
-  ctx.fillStyle = '#A1A1AA';
-  ctx.font = '500 18px Pretendard, "Malgun Gothic", sans-serif';
-  ctx.fillText('zeta-ai.io · 제타 인연록 (Zeta Fate) Chrome Extension', 76, H - 48);
-
-  return { bytes: dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.92)), width: W, height: H };
+  footer(ctx, 1, 2, `재미로 보는 사주 해석이에요 · ${partnerName}: ${SOURCE_NOTE[partnerSaju.source]} 기준 · 제타 인연록`);
+  return { bytes: dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.93)), width: W, height: H, noticePlaced };
 }
 
-export function exportSajuReportPdf(params: {
-  selfName: string;
-  selfSaju: SajuProfile;
-  partnerName: string;
-  partnerSaju: SajuProfile;
-  compatibility: CompatibilityResult;
-  daily?: DailyFortuneResult | null;
-}): void {
-  const page1 = renderReportPage1(params);
-  const page2 = renderReportPage2({
-    partnerName: params.partnerName,
-    compatibility: params.compatibility,
-    daily: params.daily,
+function renderReportPage2(p: ReportParams, withNotice: boolean): PdfJpegPage {
+  const [canvas, ctx] = newPage();
+  const { selfName, selfSaju, partnerName, partnerSaju, compatibility, daily, bestLine } = p;
+
+  drawLogo(ctx, M, 64, 44);
+  text(ctx, `${selfName} × ${partnerName}`, M + 60, 96, { size: 24, weight: 800 });
+  text(ctx, '사주 궁합 리포트', W - M, 96, { size: 19, color: C.ink3, align: 'right' });
+
+  // 오행 비교: 가운데 스티커, 왼쪽은 나, 오른쪽은 상대
+  let y = 196;
+  sectionTitle(ctx, '오행 밸런스', y, `${selfName}  ←  기운 개수  →  ${partnerName}`);
+  y += 30;
+  const rowH = 70;
+  card(ctx, M, y, W - M * 2, ELEMENT_ORDER.length * rowH + 28, 28);
+  const mid = W / 2;
+  const maxBar = 330;
+  const maxCount = Math.max(3, ...ELEMENT_ORDER.map((el) => Math.max(selfSaju.elementCounts[el], partnerSaju.elementCounts[el])));
+  ELEMENT_ORDER.forEach((el, i) => {
+    const ry = y + 14 + i * rowH;
+    const color = elColor(el);
+    const u = selfSaju.elementCounts[el];
+    const c = partnerSaju.elementCounts[el];
+    drawIconArt(ctx, ELEMENT_ART[el], mid - 92, ry + 12, 44, color);
+    text(ctx, ELEMENT_META[el].plainName.split(' · ')[0], mid - 40, ry + 44, { size: 21, weight: 700 });
+    const lw = (maxBar * u) / maxCount;
+    const cw = (maxBar * c) / maxCount;
+    rr(ctx, mid - 120 - maxBar, ry + 26, maxBar, 16, 8);
+    ctx.fillStyle = '#F1EFF7';
+    ctx.fill();
+    rr(ctx, mid + 60, ry + 26, maxBar, 16, 8);
+    ctx.fill();
+    if (lw > 0) {
+      rr(ctx, mid - 120 - lw, ry + 26, lw, 16, 8);
+      ctx.fillStyle = '#A78BFA';
+      ctx.fill();
+    }
+    if (cw > 0) {
+      rr(ctx, mid + 60, ry + 26, cw, 16, 8);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+    text(ctx, String(u), mid - 140 - maxBar, ry + 42, { size: 22, weight: 800, align: 'right' });
+    text(ctx, String(c), mid + 80 + maxBar, ry + 42, { size: 22, weight: 800 });
   });
+  y += ELEMENT_ORDER.length * rowH + 28 + 64;
+
+  // 바로 써먹는 한마디
+  if (bestLine) {
+    sectionTitle(ctx, '지금 가장 잘 먹히는 한마디', y);
+    y += 30;
+    ctx.font = font(500, 24);
+    const lines = wrapLines(ctx, bestLine.line, W - M * 2 - 160).slice(0, 4);
+    const h = 96 + lines.length * 38;
+    card(ctx, M, y, W - M * 2, h, 28, C.primarySoft);
+    rr(ctx, M + 28, y + 28, 84, 84, 24);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    drawIconArt(ctx, APPROACH_ART[bestLine.approach], M + 40, y + 40, 60, APPROACH_COLOR[bestLine.approach], {
+      lineColor: C.ink2,
+    });
+    text(ctx, bestLine.label, M + 136, y + 58, { size: 24, weight: 800, color: C.primary });
+    pill(ctx, `호감 +${bestLine.affinityDelta}`, W - M - 28, y + 30, C.plusBg, C.plus, 19, true);
+    lines.forEach((l, i) => text(ctx, l, M + 136, y + 100 + i * 38, { size: 24, color: C.ink }));
+    y += h + 64;
+  }
+
+  // Q&A (오늘의 케미 카드는 페이지 아래에 고정)
+  const DAILY_CARD_H = 210;
+  // 맨 아래 유의사항 상자 → 그 위에 오늘의 케미 → 남는 공간에 Q&A
+  const notice = layoutNotice(ctx);
+  const NOTICE_TOP = withNotice ? H - 124 - notice.height : H - 84;
+  const DAILY_TITLE_Y = NOTICE_TOP - 40 - DAILY_CARD_H - 30;
+  sectionTitle(ctx, '궁합 Q&A', y);
+  y += 22;
+  compatibility.qaItems.forEach((qa) => {
+    ctx.font = font(400, 21);
+    const ans = wrapLines(ctx, qa.answer, W - M * 2 - 70).slice(0, 3);
+    const need = 64 + ans.length * 32;
+    if (y + need > (daily ? DAILY_TITLE_Y - 40 : NOTICE_TOP - 40)) return;
+    ctx.beginPath();
+    ctx.arc(M + 18, y + 38, 18, 0, Math.PI * 2);
+    ctx.fillStyle = C.primary;
+    ctx.fill();
+    text(ctx, 'Q', M + 18, y + 45, { size: 19, weight: 800, color: '#FFFFFF', align: 'center' });
+    text(ctx, qa.question, M + 52, y + 46, { size: 23, weight: 700 });
+    ans.forEach((l, i) => text(ctx, l, M + 52, y + 84 + i * 32, { size: 21, color: C.ink2 }));
+    y += need + 8;
+  });
+
+  // 오늘의 케미
+  if (daily) {
+    y = DAILY_TITLE_Y;
+    const tone = chemistryTone(daily.conditionTemp);
+    sectionTitle(ctx, `오늘의 운세 · ${daily.dateLabel}`, y);
+    y += 30;
+    const h = DAILY_CARD_H;
+    {
+      card(ctx, M, y, W - M * 2, h, 28);
+      text(ctx, '케미 온도', M + 32, y + 50, { size: 20, weight: 700, color: C.ink3 });
+      text(ctx, `${daily.conditionTemp}°`, M + 32, y + 122, { size: 72, weight: 800, color: tone.hex });
+      text(ctx, tone.label, M + 40 + ctx.measureText(`${daily.conditionTemp}°`).width, y + 120, {
+        size: 24,
+        weight: 800,
+        color: tone.hex,
+      });
+      // 온도계
+      const gx = M + 32;
+      const gw = 300;
+      const g = ctx.createLinearGradient(gx, 0, gx + gw, 0);
+      g.addColorStop(0, '#0EA5E9');
+      g.addColorStop(0.45, '#F59E0B');
+      g.addColorStop(0.7, '#F97316');
+      g.addColorStop(1, '#F43F5E');
+      rr(ctx, gx, y + 152, gw, 10, 5);
+      ctx.fillStyle = g;
+      ctx.fill();
+      const mx = gx + gw * Math.min(1, Math.max(0, (daily.conditionTemp - 20) / 80));
+      rr(ctx, mx - 4, y + 144, 8, 26, 4);
+      ctx.fillStyle = C.ink;
+      ctx.fill();
+
+      const tx = M + 420;
+      const maxW = W - M - 28 - tx; // 카드 오른쪽 안쪽 여백까지
+      // 긴 캐릭터 이름이 들어가도 카드 밖으로 넘치지 않게 한 줄에 맞춰 줄인다
+      const fit = (value: string, size: number, weight = 500) => fitLine(ctx, value, maxW, size, weight);
+      text(ctx, fit(daily.relationKeyword, 25, 800), tx, y + 50, { size: 25, weight: 800 });
+      text(ctx, fit(`나의 오늘  ${daily.luck.myTitle} (${daily.luck.myTenGod})`, 20), tx, y + 88, { size: 20, color: C.ink2 });
+      text(ctx, fit(`잘 먹히는 포인트  ${daily.goodKeywords.join(' · ')}`, 20), tx, y + 122, { size: 20, color: C.plus });
+      text(ctx, fit(`피할 태도  ${daily.avoidAction}`, 20), tx, y + 156, { size: 20, color: C.minus });
+      text(ctx, fit(`설렘 ${daily.loveScore} · 대화 ${daily.talkScore} · 반전 ${daily.twistScore}  ·  일진 ${daily.todayPillar.label}`, 18), tx, y + 188, {
+        size: 18,
+        color: C.ink3,
+      });
+    }
+  }
+
+  if (withNotice) drawNotice(ctx, notice, NOTICE_TOP);
+  footer(ctx, 2, 2, 'zeta-ai.io · 제타 인연록 (Zeta Fate) · 결과는 같은 날 같은 입력이면 항상 같아요');
+  return { bytes: dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.93)), width: W, height: H };
+}
+
+export async function exportSajuReportPdf(params: ReportParams): Promise<void> {
+  // 리포트 글꼴이 아직 로드 전이면 기다린다 (Canvas는 미로드 글꼴을 대체 글꼴로 그려 버림)
+  try {
+    await document.fonts?.load(font(800, 40));
+    await document.fonts?.ready;
+  } catch {
+    /* 글꼴 API 미지원: 대체 글꼴로 진행 */
+  }
+  const page1 = renderReportPage1(params);
+  const page2 = renderReportPage2(params, !page1.noticePlaced);
   const pdfBytes = buildPdfFromJpegPages([page1, page2]);
   const copy = new Uint8Array(pdfBytes.length);
   copy.set(pdfBytes);

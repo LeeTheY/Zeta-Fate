@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { ElementFlowType, ElementKey, SajuProfile } from '../../shared/types';
 import { ELEMENT_META, ELEMENT_ORDER } from '../../engine/manse';
 import { ElementEmblem } from './SajuIcons';
+import { Segmented, SectionTitle } from './ui';
 
 interface Props {
   selfName: string;
@@ -60,36 +61,26 @@ export const FiveElementsPentagon: React.FC<Props> = ({
   return (
     <div className="space-y-3">
       {/* 헤더 + 뷰 전환 */}
-      <div className="flex items-center justify-between">
-        <h3 className="text-[13px] font-bold text-white">기운 밸런스</h3>
-        <div className="flex rounded-md bg-[#121214] p-0.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setViewMode('balance')}
-            className={`rounded px-2 py-1 font-medium transition ${
-              viewMode === 'balance' ? 'bg-[#28282E] text-white' : 'text-[#71717A] hover:text-white'
-            }`}
-          >
-            비교 바
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('cycle')}
-            className={`rounded px-2 py-1 font-medium transition ${
-              viewMode === 'cycle' ? 'bg-[#28282E] text-white' : 'text-[#71717A] hover:text-white'
-            }`}
-          >
-            관계도
-          </button>
-        </div>
+      <div className="flex items-center justify-between gap-2">
+        <SectionTitle>기운 밸런스</SectionTitle>
+        <Segmented
+          label="기운 보기 방식"
+          size="sm"
+          value={viewMode}
+          onChange={setViewMode}
+          options={[
+            { value: 'balance', label: '비교 바' },
+            { value: 'cycle', label: '관계도' },
+          ]}
+        />
       </div>
 
       {viewMode === 'balance' ? (
         /* 대칭 밸런스 바 (나 vs 캐릭터) */
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between px-1 text-[10px] text-[#71717A]">
+          <div className="flex items-center justify-between px-1 text-micro text-fg-4">
             <span>{selfName}</span>
-            <span>기운 선택</span>
+            <span>오행</span>
             <span>{partnerName}</span>
           </div>
           {ELEMENT_ORDER.map((el) => {
@@ -104,21 +95,22 @@ export const FiveElementsPentagon: React.FC<Props> = ({
                 key={el}
                 type="button"
                 onClick={() => setFocusedEl(el)}
-                className={`grid w-full grid-cols-[1fr_72px_1fr] items-center gap-2 rounded-lg px-2 py-2 transition ${
+                aria-pressed={isSelected}
+                className={`grid w-full grid-cols-[1fr_80px_1fr] items-center gap-2 rounded-lg px-2 py-2 transition-colors ${
                   isSelected
-                    ? 'bg-[#26262A] ring-1 ring-white/15'
-                    : 'bg-[#151516]/60 hover:bg-[#232326]'
+                    ? 'bg-surface-2 ring-1 ring-line-strong'
+                    : 'bg-well/70 hover:bg-surface-2'
                 }`}
               >
                 {/* 왼쪽: 나 */}
                 <div className="flex items-center justify-end gap-2">
-                  <span className="tabular-nums text-[11px] text-[#A1A1AA]">{uCnt}</span>
+                  <span className="tabular-nums text-xs text-fg-3">{uCnt}</span>
                   <div className="h-1.5 w-full max-w-[92px] overflow-hidden rounded-full bg-white/[0.06]">
                     <div
                       className="ml-auto h-full rounded-full transition-all duration-300"
                       style={{
                         width: `${Math.max(uCnt > 0 ? 18 : 0, (uCnt / maxCount) * 100)}%`,
-                        backgroundColor: '#A1A1AA',
+                        backgroundColor: 'var(--color-fg-3)',
                       }}
                     />
                   </div>
@@ -126,10 +118,10 @@ export const FiveElementsPentagon: React.FC<Props> = ({
 
                 {/* 중앙: 오행 라벨 */}
                 <div className="flex items-center justify-center gap-1">
-                  <ElementEmblem element={el} className="h-3.5 w-3.5 shrink-0" />
+                  <ElementEmblem element={el} />
                   <span
-                    className="text-[11px] font-semibold"
-                    style={{ color: isSelected ? meta.color : '#E4E4E7' }}
+                    className="text-xs font-semibold"
+                    style={{ color: isSelected ? meta.color : 'var(--color-fg-2)' }}
                   >
                     {label}
                   </span>
@@ -146,7 +138,7 @@ export const FiveElementsPentagon: React.FC<Props> = ({
                       }}
                     />
                   </div>
-                  <span className="tabular-nums text-[11px] text-[#A1A1AA]">{pCnt}</span>
+                  <span className="tabular-nums text-xs text-fg-3">{pCnt}</span>
                 </div>
               </button>
             );
@@ -154,19 +146,19 @@ export const FiveElementsPentagon: React.FC<Props> = ({
         </div>
       ) : (
         /* 미니멀 인터랙티브 순환 관계도 (네온 제거, 클릭한 기운의 상생/상극만 점등) */
-        <div className="flex flex-col items-center rounded-lg bg-[#151516] py-3">
-          <svg viewBox="0 0 260 228" className="h-[196px] w-[236px]" role="img" aria-label="오행 상호작용 관계도">
+        <div className="flex flex-col items-center rounded-lg bg-well py-3">
+          <svg viewBox="0 0 260 228" className="h-[196px] w-[236px]" aria-label="오행 상호작용 관계도">
             <defs>
               <marker id="gen-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
-                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#5FB38E" />
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" style={{ fill: 'var(--color-success)' }} />
               </marker>
               <marker id="ctrl-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
-                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#D97775" />
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" style={{ fill: 'var(--color-danger)' }} />
               </marker>
             </defs>
 
             {/* 외곽 얇은 원형 가이드 */}
-            <circle cx="130" cy="120" r="88" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
+            <circle cx="130" cy="120" r="88" fill="none" style={{ stroke: 'var(--color-line)' }} strokeWidth="1" />
 
             {/* 선택한 오행 -> 돕는(상생) 화살표 */}
             <line
@@ -174,7 +166,7 @@ export const FiveElementsPentagon: React.FC<Props> = ({
               y1={NODE_COORDS[focusedEl].y}
               x2={NODE_COORDS[generatesTarget].x}
               y2={NODE_COORDS[generatesTarget].y}
-              stroke="#5FB38E"
+              style={{ stroke: 'var(--color-success)' }}
               strokeWidth="1.75"
               strokeOpacity="0.85"
               markerEnd="url(#gen-arrow)"
@@ -186,7 +178,7 @@ export const FiveElementsPentagon: React.FC<Props> = ({
               y1={NODE_COORDS[focusedEl].y}
               x2={NODE_COORDS[controlsTarget].x}
               y2={NODE_COORDS[controlsTarget].y}
-              stroke="#D97775"
+              style={{ stroke: 'var(--color-danger)' }}
               strokeWidth="1.5"
               strokeDasharray="4 4"
               strokeOpacity="0.75"
@@ -205,18 +197,28 @@ export const FiveElementsPentagon: React.FC<Props> = ({
                   key={el}
                   transform={`translate(${x}, ${y})`}
                   onClick={() => setFocusedEl(el)}
-                  className="cursor-pointer"
+                  className="cursor-pointer outline-none [&:focus-visible>circle]:stroke-primary-soft"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${meta.ko}(${meta.hanja}) 기운 보기`}
+                  aria-pressed={isFocused}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setFocusedEl(el);
+                    }
+                  }}
                 >
                   <circle
                     r={isFocused ? '20' : '17'}
-                    fill={isFocused ? '#28282D' : '#1E1E20'}
-                    stroke={isFocused ? meta.color : isSelf || isPartner ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.1)'}
+                    style={{ fill: isFocused ? 'var(--color-surface-2)' : 'var(--color-surface)' }}
+                    stroke={isFocused ? meta.color : isSelf || isPartner ? 'rgb(255 255 255 / 0.35)' : 'rgb(255 255 255 / 0.1)'}
                     strokeWidth={isFocused ? '2' : '1.25'}
                   />
                   <text
                     y="4"
                     textAnchor="middle"
-                    fill={isFocused ? meta.color : '#E4E4E7'}
+                    style={{ fill: isFocused ? meta.color : 'var(--color-fg-2)' }}
                     fontSize="11"
                     fontWeight="700"
                   >
@@ -226,7 +228,7 @@ export const FiveElementsPentagon: React.FC<Props> = ({
                     <text
                       y="30"
                       textAnchor="middle"
-                      fill="#A1A1AA"
+                      style={{ fill: 'var(--color-fg-3)' }}
                       fontSize="9"
                       fontWeight="600"
                     >
@@ -237,13 +239,13 @@ export const FiveElementsPentagon: React.FC<Props> = ({
               );
             })}
           </svg>
-          <div className="flex items-center gap-4 text-[10px] text-[#A1A1AA]">
+          <div className="flex items-center gap-4 text-micro text-fg-3">
             <span className="flex items-center gap-1.5">
-              <span className="h-0.5 w-3 bg-[#5FB38E]" />
+              <span className="h-0.5 w-3 bg-success" />
               키워주는 기운 ({ELEMENT_META[generatesTarget].ko})
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="h-0.5 w-3 border-t border-dashed border-[#D97775]" />
+              <span className="h-0.5 w-3 border-t border-dashed border-danger" />
               긴장 주는 기운 ({ELEMENT_META[controlsTarget].ko})
             </span>
           </div>
@@ -251,14 +253,14 @@ export const FiveElementsPentagon: React.FC<Props> = ({
       )}
 
       {/* 선택된 오행 실전 설명 + 제타 대화 팁 */}
-      <div className="rounded-xl bg-[#121214] px-3.5 py-3">
+      <div className="rounded-xl bg-well px-3.5 py-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[13px] font-bold" style={{ color: focusedMeta.color }}>
+          <span className="text-body font-bold" style={{ color: focusedMeta.color }}>
             {plainMode
               ? focusedMeta.plainName
               : `${focusedMeta.ko}(${focusedMeta.hanja}) · ${focusedMeta.plainName}`}
           </span>
-          <span className="text-[11px] text-[#71717A]">
+          <span className="text-xs text-fg-4">
             {focusedEl === selfEl && focusedEl === partnerEl
               ? '공통 핵심'
               : focusedEl === selfEl
@@ -268,9 +270,9 @@ export const FiveElementsPentagon: React.FC<Props> = ({
               : '보조 기운'}
           </span>
         </div>
-        <p className="mt-1.5 text-[13px] leading-[1.65] text-[#E4E4E7]">{focusedMeta.detailDesc}</p>
-        <p className="mt-2 border-t border-white/[0.07] pt-2 text-[12.5px] leading-[1.65] text-[#A1A1AA]">
-          <strong className="font-semibold text-white">대화 팁 · </strong>
+        <p className="mt-1.5 text-body text-fg-2">{focusedMeta.detailDesc}</p>
+        <p className="mt-2 border-t border-line pt-2 text-body text-fg-3">
+          <strong className="font-semibold text-fg">대화 팁 · </strong>
           {focusedMeta.chatTip}
         </p>
       </div>

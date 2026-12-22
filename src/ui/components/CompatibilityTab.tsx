@@ -1,14 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
-  Check,
   ChevronDown,
-  ChevronUp,
-  Copy,
   FileText,
   Image as ImageIcon,
   Info,
+  Loader2,
   MessageCircleHeart,
+  Sparkles,
   Users,
 } from 'lucide-react';
 import type {
@@ -19,17 +18,24 @@ import type {
 } from '../../shared/types';
 import { ELEMENT_META } from '../../engine/manse';
 import { evaluateCompatibility } from '../../engine/compatibility';
+import { APPROACH_OPTIONS, simulateCharacterReaction } from '../../engine/reactionSimulator';
 import { downloadTalismanCard } from '../cardRenderer';
 import { exportSajuReportPdf } from '../pdfExporter';
+import { useCountUp } from '../hooks';
 import { ElementEmblem } from './SajuIcons';
-import { InteractiveTiltCard } from './InteractiveTiltCard';
+import { SpotlightCard } from './SpotlightCard';
 import { FiveElementsPentagon } from './FiveElementsPentagon';
 import { ReactionSimulatorCard } from './ReactionSimulatorCard';
+import { ChatCoachCard } from './ChatCoachCard';
+import { CharacterAvatar, Collapse, CopyButton, Panel, Segmented, SectionTitle } from './ui';
+import { useToast } from './Toast';
 
 export interface RankedCharacterItem {
   character: ExtractedCharacter;
   saju: SajuProfile;
   compatibility: CompatibilityResult;
+  /** 동점을 같은 순위로 묶은 순위 (1, 1, 3 …) */
+  rank: number;
 }
 
 interface Props {
@@ -40,14 +46,23 @@ interface Props {
   daily?: DailyFortuneResult | null;
   plainMode: boolean;
   onSelectCharacter: (charId: string) => void;
+  /** 생일 없이 추정한 캐릭터에서 "생일 입력"을 누르면 운세 탭 입력칸으로 보낸다 */
+  onRequestBirthInput?: () => void;
 }
 
 const SOURCE_LABEL: Record<SajuProfile['source'], string> = {
   profile_birth: '프로필 생일',
-  trait_inferred: '설정 기반 분석',
+  trait_inferred: '설정 기반 추정',
   user_override: '직접 입력 생일',
   user_birth: '생년월일',
 };
+
+const SUB_AXES = [
+  { key: 'romance', label: '설렘', color: 'var(--color-danger)' },
+  { key: 'communication', label: '대화 호흡', color: 'var(--color-success)' },
+  { key: 'tension', label: '긴장·텐션', color: 'var(--color-primary-soft)' },
+  { key: 'longevity', label: '지속력', color: 'var(--color-warning)' },
+] as const;
 
 export const CompatibilityTab: React.FC<Props> = ({
   userName,
@@ -57,7 +72,10 @@ export const CompatibilityTab: React.FC<Props> = ({
   daily,
   plainMode,
   onSelectCharacter,
+  onRequestBirthInput,
 }) => {
+  const toast = useToast();
+  const breakdownId = useId();
   const [compareMode, setCompareMode] = useState<'user' | 'pair'>('user');
   const [pairAId, setPairAId] = useState<string>(rankedList[0]?.character.id ?? '');
   const [pairBId, setPairBId] = useState<string>(
@@ -65,8 +83,7 @@ export const CompatibilityTab: React.FC<Props> = ({
   );
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [openQaId, setOpenQaId] = useState<string>('style');
-  const [copiedTriangle, setCopiedTriangle] = useState(false);
-  const [displayScore, setDisplayScore] = useState(0);
+  const [exporting, setExporting] = useState<'pdf' | 'png' | null>(null);
 
   const isMultiPlot = rankedList.length > 1;
   const activeMode = isMultiPlot ? compareMode : 'user';
@@ -89,37 +106,68 @@ export const CompatibilityTab: React.FC<Props> = ({
   const selfSaju = activeMode === 'pair' ? pairA.saju : userSaju;
   const partnerChar = activeMode === 'pair' ? pairB.character : selected.character;
   const partnerSaju = activeMode === 'pair' ? pairB.saju : selected.saju;
+  // 대화 코칭: 같은 플롯의 다른 캐릭터 이름 (이름 목록이 같으면 같은 배열을 유지해 자동 따라가기가 다시 시작되지 않게)
+  const otherNamesKey = rankedList
+    .map((item) => item.character.name)
+    .filter((n) => n !== partnerChar.name)
+    .join('\u0000');
+  const coachOtherNames = useMemo(() => (otherNamesKey ? otherNamesKey.split('\u0000') : []), [otherNamesKey]);
   const compatibility =
     activeMode === 'pair' && pairCompatibility ? pairCompatibility : selected.compatibility;
 
-  useEffect(() => {
-    const target = compatibility.score;
-    const start = Math.max(40, target - 16);
-    let current = start;
-    setDisplayScore(start);
-    const id = window.setInterval(() => {
-      current += 2;
-      if (current >= target) {
-        setDisplayScore(target);
-        window.clearInterval(id);
-      } else {
-        setDisplayScore(current);
-      }
-    }, 18);
-    return () => window.clearInterval(id);
-  }, [compatibility.score, partnerChar.id, activeMode]);
+  // 시뮬레이터 4가지 태도 중 호감 변화가 가장 큰 대사를 주 액션으로 올린다
+  const bestApproach = useMemo(() => {
+    const scored = APPROACH_OPTIONS.map((opt) => ({
+      label: opt.label,
+      outcome: simulateCharacterReaction(partnerSaju.dominantElement, partnerChar.name, opt.key),
+    }));
+    return scored.reduce((best, cur) => (cur.outcome.affinityDelta > best.outcome.affinityDelta ? cur : best));
+  }, [partnerSaju.dominantElement, partnerChar.name]);
+
+  const displayScore = useCountUp(compatibility.score, `${partnerChar.id}-${activeMode}`);
+
+  // 대상이 바뀌면 점수 근거 패널을 닫아 이전 대상의 근거가 남지 않게 한다
+  useEffect(() => setShowBreakdown(false), [partnerChar.id, activeMode]);
 
   const selfMeta = ELEMENT_META[selfSaju.dayMaster.stemElement];
   const partnerMeta = ELEMENT_META[partnerSaju.dayMaster.stemElement];
 
-  const handleCopyTriangle = async () => {
-    if (!compatibility.trianglePrompt) return;
+  const handleExport = async (kind: 'pdf' | 'png') => {
+    if (exporting) return;
+    setExporting(kind);
+    // 버튼 상태가 먼저 그려지도록 한 프레임 양보
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
     try {
-      await navigator.clipboard.writeText(compatibility.trianglePrompt);
-      setCopiedTriangle(true);
-      window.setTimeout(() => setCopiedTriangle(false), 1800);
+      if (kind === 'pdf') {
+        await exportSajuReportPdf({
+          selfName,
+          selfSaju,
+          partnerName: partnerChar.name,
+          partnerSaju,
+          compatibility,
+          daily,
+          bestLine: {
+            approach: bestApproach.outcome.approach,
+            label: bestApproach.label,
+            line: bestApproach.outcome.suggestedLine,
+            affinityDelta: bestApproach.outcome.affinityDelta,
+          },
+        });
+      } else {
+        await downloadTalismanCard({
+          userName: selfName,
+          userSaju: selfSaju,
+          characterName: partnerChar.name,
+          characterImageUrl: partnerChar.imageUrl,
+          characterSaju: partnerSaju,
+          compatibility,
+        });
+      }
+      toast(kind === 'pdf' ? 'PDF 리포트를 저장했어요' : '요약 카드를 저장했어요', 'success');
     } catch {
-      // ignore
+      toast('파일을 만들지 못했어요. 잠시 후 다시 시도해 주세요.', 'error');
+    } finally {
+      setExporting(null);
     }
   };
 
@@ -127,50 +175,54 @@ export const CompatibilityTab: React.FC<Props> = ({
     <div className="space-y-4">
       {/* 다인 플롯 스위처 */}
       {isMultiPlot && (
-        <section className="rounded-2xl border border-white/[0.08] bg-[#191822] p-3">
-          <div className="mb-2.5 grid grid-cols-2 gap-1 rounded-lg bg-[#111116] p-1">
-            <button
-              type="button"
-              onClick={() => setCompareMode('user')}
-              className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition ${
-                activeMode === 'user'
-                  ? 'bg-[#7C4DFF] text-white'
-                  : 'text-[#848099] hover:text-white'
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              나와 궁합 ({rankedList.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setCompareMode('pair')}
-              className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition ${
-                activeMode === 'pair'
-                  ? 'bg-[#7C4DFF] text-white'
-                  : 'text-[#848099] hover:text-white'
-              }`}
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5" />
-              캐릭터끼리
-            </button>
-          </div>
+        <Panel className="p-3">
+          <Segmented
+            label="궁합 비교 대상"
+            className="mb-2.5"
+            value={compareMode}
+            onChange={setCompareMode}
+            options={[
+              {
+                value: 'user',
+                label: (
+                  <>
+                    <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                    나와 궁합 ({rankedList.length})
+                  </>
+                ),
+              },
+              {
+                value: 'pair',
+                label: (
+                  <>
+                    <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    캐릭터끼리
+                  </>
+                ),
+              },
+            ]}
+          />
 
           {activeMode === 'user' ? (
-            <div className="flex flex-wrap gap-1.5">
-              {rankedList.map((item, idx) => {
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="궁합 순위">
+              {rankedList.map((item) => {
                 const isSelected = item.character.id === selected.character.id;
+                const tied = rankedList.filter((r) => r.rank === item.rank).length > 1;
                 return (
                   <button
                     key={item.character.id}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => onSelectCharacter(item.character.id)}
-                    className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs transition ${
+                    className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs transition-colors ${
                       isSelected
-                        ? 'bg-[#EADAC0] font-bold text-[#111116]'
-                        : 'bg-[#111116] text-[#D4D2E0] hover:bg-[#232230]'
+                        ? 'bg-champagne font-bold text-ink'
+                        : 'bg-well text-fg-2 hover:bg-surface-2 hover:text-fg'
                     }`}
                   >
-                    <span className="tabular-nums opacity-65">{idx + 1}.</span>
+                    <span className="tabular-nums opacity-70">
+                      {tied ? `공동 ${item.rank}` : `${item.rank}`}
+                    </span>
                     <span>{item.character.name}</span>
                     <span className="tabular-nums font-bold">{item.compatibility.score}</span>
                   </button>
@@ -180,9 +232,10 @@ export const CompatibilityTab: React.FC<Props> = ({
           ) : (
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
               <select
+                aria-label="첫 번째 캐릭터"
                 value={pairA.character.id}
                 onChange={(e) => setPairAId(e.target.value)}
-                className="w-full rounded-md border border-white/10 bg-[#111116] px-2.5 py-2 text-xs font-medium text-white"
+                className="field py-2 text-xs font-medium"
               >
                 {rankedList.map((item) => (
                   <option key={item.character.id} value={item.character.id}>
@@ -190,11 +243,12 @@ export const CompatibilityTab: React.FC<Props> = ({
                   </option>
                 ))}
               </select>
-              <ArrowLeftRight className="h-3.5 w-3.5 text-[#A78BFA]" />
+              <ArrowLeftRight className="h-3.5 w-3.5 text-primary-soft" aria-hidden="true" />
               <select
+                aria-label="두 번째 캐릭터"
                 value={pairB.character.id}
                 onChange={(e) => setPairBId(e.target.value)}
-                className="w-full rounded-md border border-white/10 bg-[#111116] px-2.5 py-2 text-xs font-medium text-white"
+                className="field py-2 text-xs font-medium"
               >
                 {rankedList
                   .filter((item) => item.character.id !== pairA.character.id)
@@ -206,20 +260,18 @@ export const CompatibilityTab: React.FC<Props> = ({
               </select>
             </div>
           )}
-        </section>
+        </Panel>
       )}
 
-      {/* 1. 메인 요약 카드 — 마우스 추종 3D 틸트 & 상하좌우 홀로그램 빛 반사 + 캐릭터 오로라 색감 */}
-      <InteractiveTiltCard glowColor={partnerMeta.color} className="p-4">
-        <div className="mb-3 h-1 w-10 rounded-full bg-gradient-to-r from-[#7C4DFF] to-[#EADAC0]" />
-
-        <div className="flex items-center justify-between gap-2 text-xs text-[#A19FB5]">
-          <span>
+      {/* 1. 메인 요약 카드 */}
+      <SpotlightCard glowColor={partnerMeta.color} className="p-4" aria-labelledby="compat-title">
+        <div className="flex items-center justify-between gap-2 text-xs text-fg-3">
+          <span className="truncate">
             {SOURCE_LABEL[partnerSaju.source]}
             {partnerSaju.birthLabel ? ` · ${partnerSaju.birthLabel}` : ''}
           </span>
           <span
-            className="rounded-md border px-2 py-0.5 text-[11px] font-bold"
+            className="shrink-0 rounded-md border px-2 py-0.5 text-micro font-bold"
             style={{
               color: partnerMeta.color,
               borderColor: `${partnerMeta.color}45`,
@@ -230,189 +282,219 @@ export const CompatibilityTab: React.FC<Props> = ({
           </span>
         </div>
 
-        <h2 className="mt-1 text-lg font-bold tracking-tight text-white">
-          {selfName} × {partnerChar.name}
+        <h2 id="compat-title" className="mt-1 text-lead font-bold tracking-tight text-fg">
+          {selfName} <span className="font-medium text-fg-4">×</span> {partnerChar.name}
         </h2>
 
-        {/* 요약 카드식 아바타 + 대형 점수 블록 */}
-        <div className="mt-3.5 flex items-center gap-4 rounded-xl border border-white/[0.06] bg-[#111116]/90 p-3.5">
-          {partnerChar.imageUrl ? (
-            <img
-              src={partnerChar.imageUrl}
-              alt={partnerChar.name}
-              className="h-20 w-18 shrink-0 rounded-lg object-cover ring-1 ring-white/10"
-            />
-          ) : (
-            <div className="flex h-20 w-18 shrink-0 flex-col items-center justify-center gap-1 rounded-lg bg-[#191822]">
-              <ElementEmblem element={partnerSaju.dayMaster.stemElement} size="md" />
-              <span className="text-xs font-bold" style={{ color: partnerMeta.color }}>
-                {partnerMeta.hanja}
-              </span>
-            </div>
-          )}
+        {/* 생일 없이 추정한 경우: 근거를 밝히고 바로 보정할 길을 준다 */}
+        {partnerSaju.source === 'trait_inferred' && (
+          <div className="mt-2 flex items-start justify-between gap-2 text-xs text-fg-3">
+            <p className="leading-[1.55]">
+              생일 정보가 없어{' '}
+              {partnerSaju.matchedKeywords?.length ? (
+                <span className="text-fg-2">
+                  {partnerSaju.matchedKeywords.slice(0, 3).map((k) => `#${k}`).join(' ')}
+                </span>
+              ) : (
+                '캐릭터 설명'
+              )}{' '}
+              같은 설정으로 기질을 추정했어요.
+            </p>
+            {onRequestBirthInput && (
+              <button
+                type="button"
+                onClick={onRequestBirthInput}
+                className="shrink-0 rounded-md px-1.5 py-0.5 font-semibold text-primary-soft underline-offset-2 transition-colors hover:text-fg hover:underline"
+              >
+                생일 입력
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* 아바타 + 대형 점수 (테두리 없는 우물 하나로만 묶는다) */}
+        <div className="mt-3.5 flex items-center gap-4 rounded-xl bg-well/90 p-3.5">
+          <CharacterAvatar
+            name={partnerChar.name}
+            imageUrl={partnerChar.imageUrl}
+            element={partnerSaju.dayMaster.stemElement}
+            className="h-20 w-[72px]"
+            showHanja
+          />
 
           <div className="min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={() => setShowBreakdown((v) => !v)}
-              className="group flex items-baseline gap-1 text-left"
-              title="점수 산출 이유 보기"
-            >
-              <span className="tabular-nums text-4xl font-extrabold leading-none tracking-tight text-[#FFFBF2]">
+            <p className="sr-only">
+              궁합 점수 {compatibility.score}점, 100점 만점
+            </p>
+            <div className="flex flex-wrap items-baseline gap-x-1">
+              <span
+                className="tabular-nums text-display font-extrabold tracking-tight text-champagne-soft"
+                aria-hidden="true"
+              >
                 {displayScore}
               </span>
-              <span className="text-sm font-semibold text-[#848099]">/ 100</span>
-              <span className="ml-2 inline-flex items-center gap-1 rounded-md border border-[#EADAC0]/30 bg-[#EADAC0]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#EADAC0] transition group-hover:bg-[#EADAC0]/20">
-                <Info className="h-2.5 w-2.5" />
-                {showBreakdown ? '닫기' : '점수 이유'}
+              <span className="text-sm font-semibold text-fg-4" aria-hidden="true">
+                / 100
               </span>
-            </button>
-            <p className="mt-2 text-xs font-semibold text-[#C4B5FD]">
+              <button
+                type="button"
+                onClick={() => setShowBreakdown((v) => !v)}
+                aria-expanded={showBreakdown}
+                aria-controls={breakdownId}
+                className="ml-1.5 inline-flex items-center gap-1 self-center rounded-md bg-champagne/10 px-1.5 py-0.5 text-micro font-semibold text-champagne transition-colors hover:bg-champagne/20"
+              >
+                <Info className="h-3 w-3" aria-hidden="true" />
+                점수 이유
+                <ChevronDown
+                  className={`h-3 w-3 transition-transform duration-300 ${showBreakdown ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+            <p className="mt-2 text-xs font-semibold text-primary-soft">
               {plainMode ? compatibility.plainRelationType : compatibility.relationType}
             </p>
-            <p className="mt-0.5 text-[13px] font-medium leading-snug text-[#F4F4F5]">
-              {compatibility.headline}
-            </p>
+            <p className="mt-0.5 text-body font-medium leading-snug text-fg">{compatibility.headline}</p>
           </div>
         </div>
 
-        {/* 점수 산출 분해 */}
-        {showBreakdown && (
-          <div className="mt-3 rounded-xl border border-white/[0.06] bg-[#111116] p-3.5">
-            <p className="mb-2 text-xs font-bold text-[#EADAC0]">점수 산출 근거</p>
-            <div className="space-y-2">
+        {/* 점수 근거 + 두 사람 기질 (펼쳤을 때만) */}
+        <Collapse open={showBreakdown} id={breakdownId}>
+          <div className="pt-3">
+            <dl className="divide-y divide-line rounded-xl bg-well px-3.5">
               {compatibility.scoreBreakdown.map((row, idx) => (
-                <div key={idx} className="flex items-start justify-between gap-2 text-xs">
+                <div key={idx} className="flex items-start justify-between gap-2 py-2.5 text-xs">
                   <div>
-                    <p className="font-semibold text-[#F4F4F5]">{row.label}</p>
-                    <p className="text-[11.5px] text-[#A19FB5]">{row.reason}</p>
+                    <dt className="font-semibold text-fg">{row.label}</dt>
+                    <dd className="text-xs text-fg-3">{row.reason}</dd>
                   </div>
                   <span
                     className={`shrink-0 tabular-nums font-bold ${
-                      idx === 0
-                        ? 'text-[#A19FB5]'
-                        : row.delta > 0
-                        ? 'text-[#34D399]'
-                        : 'text-[#FB7185]'
+                      idx === 0 ? 'text-fg-3' : row.delta > 0 ? 'text-success' : 'text-danger'
                     }`}
                   >
                     {idx === 0 ? row.delta : row.delta > 0 ? `+${row.delta}` : row.delta}
                   </span>
                 </div>
               ))}
-            </div>
-          </div>
-        )}
+            </dl>
 
-        {/* 두 사람 기질 2열 요약 박스 (듀오톤 배지 아이콘) */}
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <div className="rounded-xl border border-white/[0.06] bg-[#111116]/90 p-3">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="truncate text-xs text-[#A19FB5]">{selfName}</span>
-              <ElementEmblem element={selfSaju.dayMaster.stemElement} />
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {[
+                { key: 'self', name: selfName, saju: selfSaju, meta: selfMeta, tenGod: compatibility.tenGodToSelf },
+                {
+                  key: 'partner',
+                  name: partnerChar.name,
+                  saju: partnerSaju,
+                  meta: partnerMeta,
+                  tenGod: compatibility.tenGodToPartner,
+                },
+              ].map(({ key, name, saju, meta, tenGod }) => (
+                <div key={key} className="rounded-xl bg-well p-3">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="truncate text-xs text-fg-3">{name}</span>
+                    <ElementEmblem element={saju.dayMaster.stemElement} />
+                  </div>
+                  <p className="mt-1.5 text-body font-bold" style={{ color: meta.color }}>
+                    {plainMode ? meta.plainName : saju.dayMaster.label}
+                  </p>
+                  <p className="mt-0.5 text-xs text-fg-3">
+                    {plainMode ? tenGod.roleTitle : `${tenGod.name}(${tenGod.hanja})`}
+                  </p>
+                </div>
+              ))}
             </div>
-            <p className="mt-1.5 text-[13px] font-bold" style={{ color: selfMeta.color }}>
-              {plainMode ? selfMeta.plainName : selfSaju.dayMaster.label}
-            </p>
-            <p className="mt-0.5 text-[11px] text-[#9B97B0]">
-              {plainMode
-                ? compatibility.tenGodToSelf.roleTitle
-                : `${compatibility.tenGodToSelf.name}(${compatibility.tenGodToSelf.hanja})`}
-            </p>
           </div>
-
-          <div className="rounded-xl border border-white/[0.06] bg-[#111116]/90 p-3">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="truncate text-xs text-[#A19FB5]">{partnerChar.name}</span>
-              <ElementEmblem element={partnerSaju.dayMaster.stemElement} />
-            </div>
-            <p className="mt-1.5 text-[13px] font-bold" style={{ color: partnerMeta.color }}>
-              {plainMode ? partnerMeta.plainName : partnerSaju.dayMaster.label}
-            </p>
-            <p className="mt-0.5 text-[11px] text-[#9B97B0]">
-              {plainMode
-                ? compatibility.tenGodToPartner.roleTitle
-                : `${compatibility.tenGodToPartner.name}(${compatibility.tenGodToPartner.hanja})`}
-            </p>
-          </div>
-        </div>
+        </Collapse>
 
         {/* 4대 세부 지표 */}
-        <div className="mt-4 space-y-2.5">
-          {[
-            { label: '설렘', val: compatibility.subScores.romance, color: '#FB7185' },
-            { label: '대화 호흡', val: compatibility.subScores.communication, color: '#34D399' },
-            { label: '긴장·텐션', val: compatibility.subScores.tension, color: '#9B7BFF' },
-            { label: '지속력', val: compatibility.subScores.longevity, color: '#FBBF24' },
-          ].map((axis) => (
-            <div key={axis.label} className="flex items-center gap-3 text-xs">
-              <span className="w-16 shrink-0 text-[#A19FB5]">{axis.label}</span>
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.08]">
-                <div
-                  className="h-full rounded-full transition-all duration-500"
-                  style={{ width: `${axis.val}%`, backgroundColor: axis.color }}
-                />
+        <dl className="mt-4 space-y-2.5">
+          {SUB_AXES.map((axis, i) => {
+            const val = compatibility.subScores[axis.key];
+            return (
+              <div key={axis.key} className="flex items-center gap-3 text-xs">
+                <dt className="w-16 shrink-0 text-fg-3">{axis.label}</dt>
+                <dd className="flex flex-1 items-center gap-3">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.07]">
+                    <div
+                      key={`${partnerChar.id}-${activeMode}`}
+                      className="h-full origin-left animate-bar rounded-full"
+                      style={{ width: `${val}%`, backgroundColor: axis.color, animationDelay: `${i * 70}ms` }}
+                    />
+                  </div>
+                  <span className="w-7 tabular-nums text-right font-bold text-fg">{val}</span>
+                </dd>
               </div>
-              <span className="w-7 tabular-nums text-right font-bold text-white">{axis.val}</span>
-            </div>
-          ))}
-        </div>
+            );
+          })}
+        </dl>
 
-        {/* 저장 액션 */}
-        <div className="mt-4 grid grid-cols-2 gap-2 border-t border-white/[0.07] pt-3.5">
-          <button
-            type="button"
-            onClick={() =>
-              exportSajuReportPdf({
-                selfName,
-                selfSaju,
-                partnerName: partnerChar.name,
-                partnerSaju,
-                compatibility,
-                daily,
-              })
-            }
-            className="flex items-center justify-center gap-1.5 rounded-lg bg-[#6728FF] py-2 text-xs font-semibold text-white transition hover:bg-[#5820DD]"
-          >
-            <FileText className="h-3.5 w-3.5" />
-            PDF 리포트
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              downloadTalismanCard({
-                userName: selfName,
-                userSaju: selfSaju,
-                characterName: partnerChar.name,
-                characterImageUrl: partnerChar.imageUrl,
-                characterSaju: partnerSaju,
-                compatibility,
-              })
-            }
-            className="flex items-center justify-center gap-1.5 rounded-lg border border-[#EADAC0]/30 bg-[#232230] py-2 text-xs font-semibold text-[#EADAC0] transition hover:bg-[#2E2C3F]"
-          >
-            <ImageIcon className="h-3.5 w-3.5" />
-            요약 카드(PNG)
-          </button>
-        </div>
-
-        {activeMode === 'pair' && compatibility.trianglePrompt && (
-          <div className="mt-3.5 rounded-xl bg-[#111116] p-3">
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-xs font-bold text-[#EADAC0]">둘 사이에 끼어드는 대사</span>
-              <button
-                type="button"
-                onClick={handleCopyTriangle}
-                className="flex items-center gap-1 rounded bg-[#232230] px-2 py-1 text-[11px] text-white hover:bg-[#6728FF]"
-              >
-                {copiedTriangle ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                {copiedTriangle ? '복사됨' : '복사'}
-              </button>
+        {/* 주 액션: 채팅에 바로 쓰는 한마디 (사용자 모드) / 끼어드는 대사 (캐릭터끼리 모드) */}
+        {activeMode === 'user' ? (
+          <div className="mt-4 rounded-xl bg-primary/10 p-3">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1 text-xs font-bold text-primary-soft">
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                지금 가장 잘 먹히는 한마디 · {bestApproach.label}
+              </span>
+              <span className="tabular-nums text-micro font-semibold text-success">
+                호감 +{bestApproach.outcome.affinityDelta}
+              </span>
             </div>
-            <p className="text-xs leading-[1.6] text-[#D4D2E0]">{compatibility.trianglePrompt}</p>
+            <p className="text-body text-fg">{bestApproach.outcome.suggestedLine}</p>
+            <CopyButton
+              className="mt-2.5"
+              size="md"
+              text={bestApproach.outcome.suggestedLine}
+              label="채팅에 붙여넣을 대사 복사"
+              copiedLabel="복사됨 · 채팅창에 붙여넣으세요"
+            />
           </div>
+        ) : (
+          compatibility.trianglePrompt && (
+            <div className="mt-4 rounded-xl bg-primary/10 p-3">
+              <span className="text-xs font-bold text-primary-soft">둘 사이에 끼어드는 대사</span>
+              <p className="mt-1.5 text-body text-fg">{compatibility.trianglePrompt}</p>
+              <CopyButton
+                className="mt-2.5"
+                size="md"
+                text={compatibility.trianglePrompt}
+                label="끼어드는 대사 복사"
+                copiedLabel="복사됨 · 채팅창에 붙여넣으세요"
+              />
+            </div>
+          )
         )}
-      </InteractiveTiltCard>
+
+        {/* 보조 액션: 저장 */}
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <span className="text-micro text-fg-4">결과 저장</span>
+          <div className="flex gap-1.5">
+            {(
+              [
+                ['pdf', 'PDF 리포트', FileText],
+                ['png', '요약 카드', ImageIcon],
+              ] as const
+            ).map(([kind, label, Icon]) => (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => handleExport(kind)}
+                disabled={exporting !== null}
+                aria-busy={exporting === kind}
+                className="flex items-center gap-1 rounded-lg bg-surface-2 px-2.5 py-1.5 text-xs font-medium text-fg-2 transition-colors hover:bg-surface-3 hover:text-fg disabled:cursor-wait disabled:opacity-70"
+              >
+                {exporting === kind ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {exporting === kind ? '만드는 중…' : label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </SpotlightCard>
 
       {/* 2. 대화 반응 시뮬레이터 */}
       <ReactionSimulatorCard
@@ -420,9 +502,19 @@ export const CompatibilityTab: React.FC<Props> = ({
         characterElement={partnerSaju.dominantElement}
       />
 
+      {/* 2-1. 실제 대화 코칭 (붙여넣기) */}
+      {/* key 없이 둔다: 캐릭터를 바꿔도 가져온 대화는 그대로 두고, 이름표로 코칭 대상만 바꾼다 */}
+      <ChatCoachCard
+        selfName={selfName}
+        characterName={partnerChar.name}
+        characterElement={partnerSaju.dominantElement}
+        otherNames={coachOtherNames}
+      />
+
       {/* 3. 오행 기운 비교 */}
-      <section className="rounded-2xl border border-white/[0.08] bg-[#191822] p-4">
+      <Panel>
         <FiveElementsPentagon
+          key={`${selfName}-${partnerChar.id}`}
           selfName={selfName}
           partnerName={partnerChar.name}
           selfSaju={selfSaju}
@@ -430,35 +522,41 @@ export const CompatibilityTab: React.FC<Props> = ({
           flowType={compatibility.flowType}
           plainMode={plainMode}
         />
-      </section>
+      </Panel>
 
       {/* 4. 상황별 관계 Q&A */}
-      <section className="rounded-2xl border border-white/[0.08] bg-[#191822] p-4">
-        <h3 className="mb-3 flex items-center gap-1.5 text-[13px] font-bold text-white">
-          <MessageCircleHeart className="h-4 w-4 text-[#A78BFA]" />
+      <Panel aria-labelledby="qa-title">
+        <SectionTitle
+          id="qa-title"
+          className="mb-3"
+          icon={<MessageCircleHeart className="h-4 w-4 text-primary-soft" aria-hidden="true" />}
+        >
           관계 Q&amp;A
-        </h3>
-        <div className="divide-y divide-white/[0.07]">
+        </SectionTitle>
+        <div className="divide-y divide-line">
           {compatibility.qaItems.map((qa) => {
             const isOpen = openQaId === qa.id;
+            const panelId = `qa-${qa.id}`;
             return (
               <div key={qa.id} className="py-3 first:pt-0 last:pb-0">
                 <button
                   type="button"
                   onClick={() => setOpenQaId(isOpen ? '' : qa.id)}
-                  className="flex w-full items-center justify-between gap-2 text-left text-[13px] font-semibold text-white"
+                  className="flex w-full items-center justify-between gap-2 text-left text-body font-semibold text-fg"
                   aria-expanded={isOpen}
+                  aria-controls={panelId}
                 >
                   <span>{qa.question}</span>
-                  {isOpen ? (
-                    <ChevronUp className="h-4 w-4 shrink-0 text-[#EADAC0]" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4 shrink-0 text-[#848099]" />
-                  )}
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 transition-transform duration-300 ${
+                      isOpen ? 'rotate-180 text-champagne' : 'text-fg-4'
+                    }`}
+                    aria-hidden="true"
+                  />
                 </button>
-                {isOpen && (
-                  <p className="mt-2 text-[13px] leading-[1.65] text-[#D4D2E0]">{qa.answer}</p>
-                )}
+                <Collapse open={isOpen} id={panelId}>
+                  <p className="pt-2 text-body text-fg-2">{qa.answer}</p>
+                </Collapse>
               </div>
             );
           })}
@@ -467,19 +565,16 @@ export const CompatibilityTab: React.FC<Props> = ({
         {partnerSaju.source === 'trait_inferred' &&
           partnerSaju.matchedKeywords &&
           partnerSaju.matchedKeywords.length > 0 && (
-            <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-white/[0.07] pt-3">
-              <span className="text-[11px] text-[#848099]">감지된 키워드</span>
+            <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-line pt-3">
+              <span className="text-xs text-fg-4">감지된 키워드</span>
               {partnerSaju.matchedKeywords.map((kw) => (
-                <span
-                  key={kw}
-                  className="rounded-md bg-[#111116] px-2 py-0.5 text-[11px] text-[#C4B5FD]"
-                >
+                <span key={kw} className="rounded-md bg-well px-2 py-0.5 text-xs text-primary-soft">
                   #{kw}
                 </span>
               ))}
             </div>
           )}
-      </section>
+      </Panel>
     </div>
   );
 };

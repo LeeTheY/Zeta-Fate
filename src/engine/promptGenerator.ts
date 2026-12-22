@@ -7,54 +7,17 @@ import type {
   ScenarioScene,
 } from '../shared/types';
 import { josa } from '../shared/korean';
-import { ELEMENT_META, getTodayPillar } from './manse';
+import { ELEMENT_META, getTodayPillar, seoulDate } from './manse';
 import { hashString } from './traitMapper';
+import { computeDailyLuck } from './dailyLuck';
 
-const DAILY_WEATHER: Record<
-  ElementKey,
-  {
-    keyword: string;
-    desc: string;
-    luckyColor: { name: string; hex: string };
-    goodKeywords: [string, string];
-    avoidAction: string;
-  }
-> = {
-  wood: {
-    keyword: '가벼운 장난으로 거리 좁히기 좋은 날',
-    desc: '무거운 진담보다 일상적인 투정이나 산책 제안에 상대가 훨씬 편하게 반응해요.',
-    luckyColor: { name: '세이지 민트', hex: '#34D399' },
-    goodKeywords: ['일상 안부', '가벼운 외출 제안'],
-    avoidAction: '혼자 넘겨짚고 거리 두기',
-  },
-  fire: {
-    keyword: '돌려 말하지 않는 직구가 통하는 날',
-    desc: '애매하게 떠보면 답답해해요. 좋으면 좋다, 서운하면 서운하다 바로 말할수록 텐션이 살아요.',
-    luckyColor: { name: '코랄 로즈', hex: '#FB7185' },
-    goodKeywords: ['솔직한 직구 칭찬', '가까운 눈맞춤'],
-    avoidAction: '관심 없는 척 시큰둥하게 굴기',
-  },
-  earth: {
-    keyword: '단둘이 조용히 속마음 터놓기 좋은 날',
-    desc: '소란스러운 상황보다 둘만 있는 조용한 자리에서 묵직한 신뢰와 호감이 쌓여요.',
-    luckyColor: { name: '웜 앰버', hex: '#FBBF24' },
-    goodKeywords: ['고민 털어놓기', '작은 부탁하기'],
-    avoidAction: '진지한 얘기를 농담으로 받아치기',
-  },
-  metal: {
-    keyword: '팽팽한 밀당과 반격이 먹히는 날',
-    desc: '순순히 끌려가기보다 한 번쯤 당당하게 받아칠 때 상대가 오히려 크게 동요해요.',
-    luckyColor: { name: '문라이트 실버', hex: '#CBD5E1' },
-    goodKeywords: ['예상 밖의 반문', '당당한 태도'],
-    avoidAction: '눈치 보며 무조건 맞춰주기',
-  },
-  water: {
-    keyword: '밤 대화와 비밀 공유에 약해지는 날',
-    desc: '겉으로 안 드러낸 감정이나 숨겨둔 사연을 슬쩍 건드리면 급격히 가까워져요.',
-    luckyColor: { name: '미드나잇 블루', hex: '#38BDF8' },
-    goodKeywords: ['늦은 밤 독대', '둘만의 비밀 약속'],
-    avoidAction: '분위기 파악 못 하고 가볍게 넘기기',
-  },
+/** 행운의 색: 내 사주에서 가장 적은 오행의 색 (일운 계산은 dailyLuck.ts) */
+const LUCKY_COLOR: Record<ElementKey, { name: string; hex: string }> = {
+  wood: { name: '세이지 민트', hex: '#34D399' },
+  fire: { name: '코랄 로즈', hex: '#FB7185' },
+  earth: { name: '웜 앰버', hex: '#FBBF24' },
+  metal: { name: '문라이트 실버', hex: '#CBD5E1' },
+  water: { name: '미드나잇 블루', hex: '#38BDF8' },
 };
 
 function buildScenesByElement(
@@ -237,18 +200,16 @@ export function generateDailyFortune(params: {
   const { user, character, characterName, date = new Date() } = params;
   const safeName = (characterName || '캐릭터').trim();
   const todayPillar = getTodayPillar(date);
-  const dateLabel = `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, '0')}.${String(date.getDate()).padStart(2, '0')}`;
+  // 일진과 같은 한국 날짜로 표시한다 (해외 시간대 기기에서도 날짜와 일진이 어긋나지 않게)
+  const today = seoulDate(date);
+  const dateLabel = `${today.year}.${String(today.month).padStart(2, '0')}.${String(today.day).padStart(2, '0')}`;
 
   const seed = hashString(
     `${dateLabel}::${user.dayMaster.label}::${character.dayMaster.label}::${safeName}`
   );
-  const loveScore = 64 + (seed % 35);
-  const talkScore = 62 + ((seed >> 4) % 37);
-  const twistScore = 58 + ((seed >> 8) % 41);
-  const conditionTemp = Math.round((loveScore + talkScore) / 2);
-
-  const todayEl = todayPillar.stemElement;
-  const weather = DAILY_WEATHER[todayEl];
+  // 점수·키워드는 일운(오늘 일진 × 내 일주·캐릭터 일주)에서 나온다. 운명의 패만 날짜별 뽑기(seed)다.
+  const luck = computeDailyLuck({ user, character, characterName: safeName, date });
+  const luckyColor = LUCKY_COLOR[luck.luckyElement];
   const charEl = character.dominantElement;
   const charMeta = ELEMENT_META[charEl];
   const scenesByTone = buildScenesByElement(charEl, safeName);
@@ -280,18 +241,19 @@ export function generateDailyFortune(params: {
   ];
 
   return {
+    luck,
     dateLabel,
     todayPillar,
-    relationKeyword: weather.keyword,
-    conditionTemp,
-    loveScore,
-    talkScore,
-    twistScore,
-    summary: weather.desc,
-    luckyColor: weather.luckyColor,
-    goodKeywords: weather.goodKeywords,
-    luckyKeyword: weather.goodKeywords[0],
-    avoidAction: weather.avoidAction,
+    relationKeyword: luck.relationTitle,
+    conditionTemp: luck.scores.temp,
+    loveScore: luck.scores.love,
+    talkScore: luck.scores.talk,
+    twistScore: luck.scores.twist,
+    summary: luck.relationDesc,
+    luckyColor,
+    goodKeywords: luck.good,
+    luckyKeyword: luck.good[0],
+    avoidAction: luck.avoid,
     prompts,
     fateCards: buildFateCards(safeName, seed),
   };

@@ -7,6 +7,7 @@ import type {
   TenGodKey,
   YinYang,
 } from '../shared/types';
+import { SOLAR_TERM_MINUTES, SOLAR_TERM_NAMES, SOLAR_TERM_START_YEAR } from './solarTerms.generated';
 
 export const ELEMENT_ORDER: ElementKey[] = ['wood', 'fire', 'earth', 'metal', 'water'];
 
@@ -293,34 +294,132 @@ function sanitizeDateArgs(year: number, month: number, day: number): [number, nu
   return [safeYear, safeMonth, safeDay];
 }
 
-export function getDayPillar(year: number, month: number, day: number): Pillar {
-  const [y, m, d] = sanitizeDateArgs(year, month, day);
-  const baseUtc = Date.UTC(1900, 0, 1);
-  const targetUtc = Date.UTC(y, m - 1, d);
-  const diffDays = Math.floor((targetUtc - baseUtc) / 86_400_000);
-  return buildPillar(mod(0 + diffDays, 10), mod(10 + diffDays, 12));
+/* ───────── 출생 시각 → 기준 시각 ─────────
+ * 입력은 한국 시계 시각(KST)이다. 서머타임(1948–51·1955–60·1987–88)과 UTC+8:30 시기(1954–61)를
+ * 브라우저 내장 시간대 데이터(Intl, Asia/Seoul)로 풀어 실제 UTC 순간을 구한다.
+ * - 년·월 경계(절입)는 UTC 순간으로 비교한다.
+ * - 일·시 기둥은 그해의 '표준시'(1월 기준 오프셋, 서머타임 제거) 시계로 본다. 지역 경도 보정(약 −32분)은 하지 않는다.
+ */
+const MINUTE = 60_000;
+const SEOUL_OFFSET_CACHE = new Map<number, number>();
+
+/** 주어진 UTC 순간의 서울 UTC 오프셋(분). Intl이 없거나 실패하면 +9:00 */
+function seoulOffsetMinutes(utcMs: number): number {
+  const key = Math.floor(utcMs / (30 * MINUTE));
+  const hit = SEOUL_OFFSET_CACHE.get(key);
+  if (hit !== undefined) return hit;
+  let offset = 540;
+  try {
+    const part = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', timeZoneName: 'longOffset' })
+      .formatToParts(new Date(utcMs))
+      .find((p) => p.type === 'timeZoneName')?.value;
+    const m = part?.match(/GMT([+-])(\d{1,2})(?::?(\d{2}))?/);
+    if (m) offset = (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] ?? 0));
+  } catch {
+    /* Intl 시간대 미지원 환경: KST 고정 */
+  }
+  SEOUL_OFFSET_CACHE.set(key, offset);
+  return offset;
 }
 
-export function getYearPillar(year: number, month: number, day: number): Pillar {
+export interface BirthMoment {
+  /** 실제 출생 순간 (UTC ms) */
+  utcMs: number;
+  /** 서머타임을 뺀 표준시 기준 날짜·시각 (일주·시주 계산용) */
+  std: { year: number; month: number; day: number; hour: number; minute: number };
+}
+
+/** 한국 시계 시각 → 출생 순간. 시간을 모르면 정오로 가정한다. */
+export function toBirthMoment(year: number, month: number, day: number, hour = 12, minute = 0): BirthMoment {
   const [y, m, d] = sanitizeDateArgs(year, month, day);
-  const effectiveYear = m < 2 || (m === 2 && d < 4) ? y - 1 : y;
+  const h = Number.isFinite(hour) ? Math.max(0, Math.min(23, Math.trunc(hour))) : 12;
+  const mi = Number.isFinite(minute) ? Math.max(0, Math.min(59, Math.trunc(minute))) : 0;
+  const wallMs = Date.UTC(y, m - 1, d, h, mi);
+  // 오프셋은 순간에 따라 달라지므로 두 번 맞춘다 (서머타임 전환 시각 대응)
+  let utcMs = wallMs - 540 * MINUTE;
+  for (let i = 0; i < 2; i++) utcMs = wallMs - seoulOffsetMinutes(utcMs) * MINUTE;
+  const stdOffset = seoulOffsetMinutes(Date.UTC(y, 0, 15, 3));
+  const std = new Date(utcMs + stdOffset * MINUTE);
+  return {
+    utcMs,
+    std: {
+      year: std.getUTCFullYear(),
+      month: std.getUTCMonth() + 1,
+      day: std.getUTCDate(),
+      hour: std.getUTCHours(),
+      minute: std.getUTCMinutes(),
+    },
+  };
+}
+
+/* ───────── 절입(節入) ───────── */
+
+/** 해당 연도 i번째 절(0=소한 … 11=대설)의 절입 순간 (UTC ms). 표 범위 밖이면 고정일 근사 */
+export function solarTermUtc(year: number, index: number): number {
+  const row = SOLAR_TERM_MINUTES[year - SOLAR_TERM_START_YEAR];
+  if (row) return Date.UTC(year, 0, 1) + row[index] * MINUTE;
+  const fallbackDays = [6, 4, 6, 5, 6, 6, 7, 8, 8, 8, 7, 7];
+  return Date.UTC(year, index, fallbackDays[index]) - 540 * MINUTE;
+}
+
+/** 출생 순간 직전의 절: 그 절의 연도·인덱스 */
+function lastTermBefore(utcMs: number, year: number): { year: number; index: number } {
+  for (let yy = year; yy >= year - 1; yy--) {
+    for (let i = 11; i >= 0; i--) {
+      if (solarTermUtc(yy, i) <= utcMs) return { year: yy, index: i };
+    }
+  }
+  return { year: year - 1, index: 11 };
+}
+
+/** 절입 당일인데 시간을 모르면, 시간에 따라 월주(입춘이면 년주까지)가 바뀔 수 있다 */
+export function solarTermOnDate(year: number, month: number, day: number): string | null {
+  const [y, m, d] = sanitizeDateArgs(year, month, day);
+  for (let i = 0; i < 12; i++) {
+    const t = new Date(solarTermUtc(y, i) + 540 * MINUTE);
+    if (t.getUTCMonth() + 1 === m && t.getUTCDate() === d) return SOLAR_TERM_NAMES[i];
+  }
+  return null;
+}
+
+/* ───────── 네 기둥 ───────── */
+
+function dayIndexFromDate(y: number, m: number, d: number): number {
+  return Math.floor((Date.UTC(y, m - 1, d) - Date.UTC(1900, 0, 1)) / 86_400_000);
+}
+
+/** 일주: 1900-01-01 = 갑술일 기준 (JDN 공식으로 독립 검증). 날짜만 받는다 */
+export function getDayPillar(year: number, month: number, day: number): Pillar {
+  const [y, m, d] = sanitizeDateArgs(year, month, day);
+  const n = dayIndexFromDate(y, m, d);
+  return buildPillar(mod(n, 10), mod(10 + n, 12));
+}
+
+/** 년주: 입춘 절입 순간 이전이면 전년도 */
+export function getYearPillar(year: number, month: number, day: number, hour = 12, minute = 0): Pillar {
+  const { utcMs } = toBirthMoment(year, month, day, hour, minute);
+  const [y] = sanitizeDateArgs(year, month, day);
+  const effectiveYear = utcMs >= solarTermUtc(y, 1) ? y : y - 1;
   return buildPillar(mod(effectiveYear - 4, 10), mod(effectiveYear - 4, 12));
 }
 
-export function getMonthPillar(year: number, month: number, day: number): Pillar {
-  const [y, m, d] = sanitizeDateArgs(year, month, day);
-  const yearPillar = getYearPillar(y, m, d);
+/** 월주: 직전 절로 월지를 정하고(소한=축 … 대설=자), 월간은 년간 기준 월두법(갑기년 병인월) */
+export function getMonthPillar(year: number, month: number, day: number, hour = 12, minute = 0): Pillar {
+  const { utcMs } = toBirthMoment(year, month, day, hour, minute);
+  const [y] = sanitizeDateArgs(year, month, day);
+  const term = lastTermBefore(utcMs, y);
+  const branchIdx = (term.index + 1) % 12;
+  const yearPillar = getYearPillar(year, month, day, hour, minute);
   const yearStemIdx = STEMS.findIndex((s) => s.ko === yearPillar.stem);
-  const solarTermDays = [6, 4, 6, 5, 6, 6, 7, 8, 8, 8, 7, 7];
-  let lunarMonthOrder = m - 1;
-  if (d < solarTermDays[m - 1]) lunarMonthOrder -= 1;
-  if (lunarMonthOrder <= 0) lunarMonthOrder += 12;
-  const branchIdx = mod(lunarMonthOrder + 1, 12);
-  const firstMonthStem = mod((yearStemIdx % 5) * 2 + 2, 10);
-  const stemIdx = mod(firstMonthStem + (lunarMonthOrder - 1), 10);
+  const monthOrder = mod(branchIdx - 2, 12); // 인월 = 0
+  const stemIdx = mod((yearStemIdx % 5) * 2 + 2 + monthOrder, 10);
   return buildPillar(stemIdx, branchIdx);
 }
 
+/**
+ * 시주: 지지 = ⌊(시+1)/2⌋ (23시·0시 = 자시). 시간은 그 시각이 속한 날의 일간 기준 시두법(갑기일 갑자시).
+ * 23시대는 다음 날로 넘어간 일주를 넘겨야 한다(정자시 통설) — calculateSajuFromBirth가 처리한다.
+ */
 export function getHourPillar(dayPillar: Pillar, hour: number): Pillar {
   const safeHour = Number.isFinite(hour) ? mod(Math.trunc(hour), 24) : 0;
   const dayStemIdx = STEMS.findIndex((s) => s.ko === dayPillar.stem);
@@ -344,25 +443,28 @@ export function countElements(pillars: Pillar[]): Record<ElementKey, number> {
   return counts;
 }
 
+/**
+ * 가장 강한·약한 오행. 강한 쪽 동점은 일간 오행 우선.
+ * 약한 쪽 동점(3기둥에선 0개 오행이 여럿인 경우가 흔함)은 일간을 생해주는 오행(인성)을 먼저,
+ * 그다음 일간에서 가까운 상생 순서로 고른다 — 예전엔 늘 '목'이 뽑히는 편향이 있었다.
+ */
 export function findDominantAndWeak(
   counts: Record<ElementKey, number>,
   fallbackMain: ElementKey
 ): { dominant: ElementKey; weak: ElementKey } {
   let dominant = fallbackMain;
   let maxVal = counts[fallbackMain];
-  let weak: ElementKey = ELEMENT_ORDER[0];
-  let minVal = Infinity;
-
   for (const k of ELEMENT_ORDER) {
     if (counts[k] > maxVal) {
       maxVal = counts[k];
       dominant = k;
     }
-    if (counts[k] < minVal) {
-      minVal = counts[k];
-      weak = k;
-    }
   }
+  const minVal = Math.min(...ELEMENT_ORDER.map((k) => counts[k]));
+  const mainIdx = ELEMENT_ORDER.indexOf(fallbackMain);
+  // 인성(일간을 생함) → 일간 → 식상 → 재성 → 관성 순서
+  const preference = [4, 0, 1, 2, 3].map((off) => ELEMENT_ORDER[mod(mainIdx + off, 5)]);
+  const weak = preference.find((k) => counts[k] === minVal) ?? ELEMENT_ORDER[0];
   return { dominant, weak };
 }
 
@@ -371,19 +473,26 @@ export function calculateSajuFromBirth(params: {
   month: number;
   day: number;
   hour?: number | null;
+  /** 분 (선택, 절입·자시 경계 정밀도용) */
+  minute?: number;
   source?: SajuSource;
   birthLabel?: string;
 }): SajuProfile {
-  const { year, month, day, hour = null, source = 'user_birth', birthLabel } = params;
+  const { year, month, day, hour = null, minute = 0, source = 'user_birth', birthLabel } = params;
   const [y, m, d] = sanitizeDateArgs(year, month, day);
-  const dayRaw = getDayPillar(y, m, d);
-  const yearP = attachTenGods(dayRaw, getYearPillar(y, m, d));
-  const monthP = attachTenGods(dayRaw, getMonthPillar(y, m, d));
+  const hasHour = hour !== null && hour !== undefined && Number.isFinite(hour);
+  const moment = toBirthMoment(y, m, d, hasHour ? (hour as number) : 12, hasHour ? minute : 0);
+  const { std } = moment;
+  // 일주: 표준시 날짜 기준, 23시대는 다음 날 일주 (자시부터 새 날 — 국내 만세력 기본값)
+  const dayDate = new Date(Date.UTC(std.year, std.month - 1, std.day + (hasHour && std.hour >= 23 ? 1 : 0)));
+  const dayRaw = getDayPillar(dayDate.getUTCFullYear(), dayDate.getUTCMonth() + 1, dayDate.getUTCDate());
+  const clockHour = hasHour ? (hour as number) : 12;
+  const clockMinute = hasHour ? minute : 0;
+  const yearP = attachTenGods(dayRaw, getYearPillar(y, m, d, clockHour, clockMinute));
+  const monthP = attachTenGods(dayRaw, getMonthPillar(y, m, d, clockHour, clockMinute));
   const dayP: Pillar = { ...dayRaw, tenGod: TEN_GOD_META.bigyeon };
-  const hourP =
-    hour !== null && hour !== undefined && Number.isFinite(hour)
-      ? attachTenGods(dayRaw, getHourPillar(dayRaw, hour))
-      : undefined;
+  const hourP = hasHour ? attachTenGods(dayRaw, getHourPillar(dayRaw, std.hour)) : undefined;
+  const termDay = hasHour ? null : solarTermOnDate(y, m, d);
 
   const pillars = hourP ? [yearP, monthP, dayP, hourP] : [yearP, monthP, dayP];
   const elementCounts = countElements(pillars);
@@ -407,6 +516,9 @@ export function calculateSajuFromBirth(params: {
     bestMatchDesc: dayMeta.bestMatch,
     dopamineMatchDesc: dayMeta.dopamineMatch,
     source,
+    solarTermNotice: termDay
+      ? `${termDay} 당일 출생이라 태어난 시간에 따라 ${termDay === '입춘' ? '년주·월주' : '월주'}가 달라질 수 있어요. 시간을 입력하면 정확해져요.`
+      : undefined,
     birthLabel:
       birthLabel ??
       `${y}.${String(m).padStart(2, '0')}.${String(d).padStart(2, '0')}${
@@ -426,6 +538,14 @@ export function isValidSolarDate(year: number, month: number, day: number): bool
   );
 }
 
+/** 오늘의 일진: 기기 시간대와 무관하게 한국 날짜 기준 */
+/** 한국(서울) 기준 날짜. 기기 시간대와 상관없이 일진·날짜 표시를 맞춘다 */
+export function seoulDate(date: Date = new Date()): { year: number; month: number; day: number } {
+  const seoul = new Date(date.getTime() + seoulOffsetMinutes(date.getTime()) * MINUTE);
+  return { year: seoul.getUTCFullYear(), month: seoul.getUTCMonth() + 1, day: seoul.getUTCDate() };
+}
+
 export function getTodayPillar(date: Date = new Date()): Pillar {
-  return getDayPillar(date.getFullYear(), date.getMonth() + 1, date.getDate());
+  const { year, month, day } = seoulDate(date);
+  return getDayPillar(year, month, day);
 }

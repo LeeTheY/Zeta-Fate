@@ -1,3 +1,4 @@
+import { DEFAULT_SELF_NAME } from '../shared/birthValidation';
 import type {
   CompatibilityQA,
   CompatibilityResult,
@@ -40,10 +41,51 @@ const BRANCH_CLASH_PAIRS = new Set([
   '자오', '오자', '축미', '미축', '인신', '신인', '묘유', '유묘', '진술', '술진', '사해', '해사',
 ]);
 
-function isBranchTrine(a: string, b: string): boolean {
+/** 왕지(자오묘유): 삼합의 중심. 두 글자만 있는 반합은 왕지가 끼어야 성립한다는 견해가 일반적이다 */
+const CARDINAL_BRANCHES = new Set(['자', '오', '묘', '유']);
+/** 원진: 서로 미워하면서도 끌리는 엇갈림 (한국 궁합에서 널리 쓰임) */
+const BRANCH_WONJIN_PAIRS = new Set(['자미', '미자', '축오', '오축', '인유', '유인', '묘신', '신묘', '진해', '해진', '사술', '술사']);
+
+function isBranchHalfTrine(a: string, b: string): boolean {
   if (a === b) return false;
+  if (!CARDINAL_BRANCHES.has(a) && !CARDINAL_BRANCHES.has(b)) return false;
   return BRANCH_TRINE_GROUPS.some((group) => group.has(a) && group.has(b));
 }
+
+/**
+ * 궁합 가감점.
+ *
+ * 기준점: 명리 궁합은 원래 점수가 아니라 길(吉)·평(平)·흉(凶)으로 본다.
+ * 두 사람 사이에 생·극도, 합·충도 없으면 '평' 궁합이다. 그래서 평 궁합을 100점 만점의
+ * 한가운데인 50점에 두고, 실제 명리 관계(오행 생극·천간합충·일지/띠 합충·원진)마다 더하고 뺀다.
+ * 50점보다 높으면 길한 쪽, 낮으면 흉한 쪽이다.
+ *
+ * 이력: v7.3까지는 기본 68점에 상극도 가점이라 실제 생일 2만 쌍의 중앙값이 82점이었다(worklog/010 9-4).
+ */
+export const COMPAT_WEIGHTS = {
+  base: 50, // 평(平) 궁합 = 100점의 한가운데
+  min: 30,
+  aGen: 19, // 내가 상대를 생함 (식상)
+  bGen: 21, // 상대가 나를 생함 (인성)
+  aCtrl: -6, // 내가 상대를 극함 (재성): 끌림은 있지만 마찰
+  bCtrl: -8, // 상대가 나를 극함 (관성): 긴장은 크고 안정은 낮음
+  same: 8, // 같은 오행 (비견)
+  stemHarmony: 18,
+  stemClash: -8,
+  branchHarmony: 14,
+  branchTrine: 9,
+  branchClash: -10,
+  branchWonjin: -5,
+  // 겉궁합(띠 = 년지): 한국 전통 궁합에서 속궁합(일주)과 함께 보는 항목
+  yearHarmony: 6,
+  yearTrine: 5,
+  yearClash: -6,
+  yearWonjin: -4,
+  fillWeak: 6,
+  fillPartner: 4,
+  yinYang: 3,
+} as const;
+const W = COMPAT_WEIGHTS;
 
 function clampScore(n: number, min = 45, max = 99): number {
   return Math.max(min, Math.min(max, Math.round(n)));
@@ -56,7 +98,7 @@ export function evaluateCompatibility(
   options?: { selfName?: string; isCharacterPair?: boolean }
 ): CompatibilityResult {
   const safePartnerName = (partnerName || '상대').trim();
-  const safeSelfName = (options?.selfName || '나').trim();
+  const safeSelfName = (options?.selfName || DEFAULT_SELF_NAME).trim();
   const isPair = Boolean(options?.isCharacterPair);
 
   const uEl = self.dayMaster.stemElement;
@@ -67,14 +109,18 @@ export function evaluateCompatibility(
   const tenGodToPartner = calculateTenGod(self.dayMaster, partner.dayMaster);
   const tenGodToSelf = calculateTenGod(partner.dayMaster, self.dayMaster);
 
-  let score = 68;
-  let romance = 70;
-  let communication = 70;
-  let tension = 65;
-  let longevity = 68;
+  let score = W.base;
+  let romance = 60;
+  let communication = 60;
+  let tension = 55;
+  let longevity = 58;
 
   const scoreBreakdown: ScoreBreakdownItem[] = [
-    { label: '기본 호감도', delta: 68, reason: '첫 만남 기준 기본 점수' },
+    {
+      label: '기준점 (평궁합)',
+      delta: W.base,
+      reason: '생극·합충이 하나도 없는 평(平) 궁합을 100점의 한가운데로 두고 시작해요.',
+    },
   ];
 
   let flowType: ElementFlowType = 'same_element';
@@ -88,7 +134,7 @@ export function evaluateCompatibility(
 
   if (GENERATES[uEl] === cEl) {
     flowType = 'a_generates_b';
-    score += 12;
+    score += W.aGen;
     romance += 14;
     communication += 12;
     longevity += 10;
@@ -96,7 +142,7 @@ export function evaluateCompatibility(
     plainRelationType = '내가 상대의 경계를 푸는 사이';
     scoreBreakdown.push({
       label: '상생 흐름 (내가 풀어줌)',
-      delta: 12,
+      delta: W.aGen,
       reason: `${uMeta.plainName.split(' · ')[0]} 성향이 상대의 긴장을 자연스럽게 낮춰줘요.`,
     });
     chemistryPoints.push(
@@ -105,7 +151,7 @@ export function evaluateCompatibility(
     tips.push(`먼저 가벼운 질문을 던지고 리액션을 해주면 금방 가까워져요.`);
   } else if (GENERATES[cEl] === uEl) {
     flowType = 'b_generates_a';
-    score += 14;
+    score += W.bGen;
     romance += 13;
     communication += 14;
     longevity += 15;
@@ -113,7 +159,7 @@ export function evaluateCompatibility(
     plainRelationType = '상대가 은근히 나를 다 챙기는 사이';
     scoreBreakdown.push({
       label: '상생 흐름 (상대가 챙김)',
-      delta: 14,
+      delta: W.bGen,
       reason: `${safePartnerName} 쪽에서 자꾸 신경 쓰고 챙겨주게 되는 구조예요.`,
     });
     chemistryPoints.push(
@@ -122,16 +168,16 @@ export function evaluateCompatibility(
     tips.push(`혼자 다 해결하려 하기보다 살짝 빈틈을 보여줄 때 보호 본능이 커져요.`);
   } else if (CONTROLS[uEl] === cEl) {
     flowType = 'a_controls_b';
-    score += 4;
+    score += W.aCtrl;
     romance += 8;
     tension += 18;
-    communication += 4;
+    longevity -= 6;
     relationType = '재성 긴장 · 내가 페이스를 쥐는 밀당';
     plainRelationType = '내가 대화 주도권을 쥐는 밀당';
     scoreBreakdown.push({
-      label: '주도권 우위',
-      delta: 4,
-      reason: `${safeSelfName} 쪽이 대화 속도와 분위기를 이끌기 쉬워요.`,
+      label: '주도권 줄다리기 (상극)',
+      delta: W.aCtrl,
+      reason: `${safeSelfName} 쪽이 페이스를 쥐기 쉬워 밀당은 재밌지만, 상대가 눌린다고 느끼면 마찰이 생겨요.`,
     });
     chemistryPoints.push(
       `${safePartnerName}의 평정심을 흔들고 본심을 끌어내는 재미가 커요.`
@@ -140,16 +186,17 @@ export function evaluateCompatibility(
     tips.push(`결정적인 순간엔 상대가 먼저 선택하게 한 발 비켜서 주세요.`);
   } else if (CONTROLS[cEl] === uEl) {
     flowType = 'b_controls_a';
-    score += 5;
+    score += W.bCtrl;
     romance += 10;
     tension += 22;
-    longevity += 4;
+    communication -= 6;
+    longevity -= 8;
     relationType = '관성 끌림 · 긴장감 터지는 도파민';
     plainRelationType = '휘말리면서도 눈이 가는 도파민 관계';
     scoreBreakdown.push({
-      label: '강한 긴장과 끌림',
-      delta: 5,
-      reason: `부딪히면서도 서로 시선을 못 떼는 강한 텐션이 생겨요.`,
+      label: '강한 긴장, 낮은 안정 (상극)',
+      delta: W.bCtrl,
+      reason: `시선은 못 떼지만 상대 페이스에 휘둘리기 쉬워 편안함은 깎여요.`,
     });
     chemistryPoints.push(
       `${safePartnerName}의 페이스에 말려들 듯하면서도 묘하게 설레는 구도예요.`
@@ -158,7 +205,7 @@ export function evaluateCompatibility(
     tips.push(`순순히 따르지 않고 한 번씩 받아칠 때 상대 눈빛이 달라져요.`);
   } else {
     flowType = 'same_element';
-    score += 8;
+    score += W.same;
     communication += 16;
     longevity += 8;
     tension += 10;
@@ -166,7 +213,7 @@ export function evaluateCompatibility(
     plainRelationType = '첫 대화부터 죽이 잘 맞는 사이';
     scoreBreakdown.push({
       label: '같은 기질 공감대',
-      delta: 8,
+      delta: W.same,
       reason: `생각하는 방식과 유머 코드가 비슷해 대화가 편해요.`,
     });
     chemistryPoints.push(
@@ -180,84 +227,113 @@ export function evaluateCompatibility(
   const branchPair = `${self.dayMaster.branch}${partner.dayMaster.branch}`;
 
   if (STEM_HARMONY_PAIRS.has(stemPair)) {
-    score += 11;
+    score += W.stemHarmony;
     romance += 14;
     tension += 8;
     scoreBreakdown.push({
       label: '첫인상 자석 끌림 (천간합)',
-      delta: 11,
+      delta: W.stemHarmony,
       reason: '이유 없이 처음부터 시선이 가고 신경 쓰이는 합이에요.',
     });
     chemistryPoints.push('첫인상부터 서로 시선이 꽂히는 강한 끌림이 있어요.');
   } else if (STEM_CLASH_PAIRS.has(stemPair)) {
-    score -= 4;
+    score += W.stemClash;
     tension += 14;
     longevity -= 6;
     scoreBreakdown.push({
       label: '초반 신경전 (천간충)',
-      delta: -4,
+      delta: W.stemClash,
       reason: '첫인상에서 기싸움이 붙기 쉽지만 넘기면 애증이 깊어져요.',
     });
     cautionPoints.push('초반에 말 한마디로 기싸움이 붙기 쉬워요.');
   }
 
   if (BRANCH_HARMONY_PAIRS.has(branchPair)) {
-    score += 8;
+    score += W.branchHarmony;
     romance += 10;
     longevity += 12;
     scoreBreakdown.push({
       label: '단둘이 있을 때 편안함 (육합)',
-      delta: 8,
+      delta: W.branchHarmony,
       reason: '사적인 자리에서 속마음을 털어놓기 좋은 조합이에요.',
     });
     chemistryPoints.push('단둘이 남았을 때 유독 분위기가 깊어지고 편안해져요.');
-  } else if (isBranchTrine(self.dayMaster.branch, partner.dayMaster.branch)) {
-    score += 6;
+  } else if (isBranchHalfTrine(self.dayMaster.branch, partner.dayMaster.branch)) {
+    score += W.branchTrine;
     communication += 10;
     longevity += 9;
     scoreBreakdown.push({
-      label: '사건 해결 호흡 (삼합)',
-      delta: 6,
+      label: '사건 해결 호흡 (반합)',
+      delta: W.branchTrine,
       reason: '위기나 사건이 터졌을 때 손발이 기가 막히게 맞아요.',
     });
     chemistryPoints.push('같이 사건에 휘말릴수록 팀워크와 신뢰가 확 쌓여요.');
   } else if (BRANCH_CLASH_PAIRS.has(branchPair)) {
-    score -= 6;
+    score += W.branchClash;
     tension += 15;
     longevity -= 8;
     scoreBreakdown.push({
       label: '오해와 급전개 변수 (일지충)',
-      delta: -6,
+      delta: W.branchClash,
       reason: '사소한 오해가 극적인 갈등 장면으로 번지기 쉬워요.',
     });
     cautionPoints.push('사소한 말실수가 오해로 커지기 쉬우니 바로 푸는 게 좋아요.');
+  } else if (BRANCH_WONJIN_PAIRS.has(branchPair)) {
+    score += W.branchWonjin;
+    tension += 10;
+    communication -= 4;
+    scoreBreakdown.push({
+      label: '묘한 엇갈림 (원진)',
+      delta: W.branchWonjin,
+      reason: '미운 정 고운 정이 같이 쌓여서, 서운함이 쌓이기 전에 자주 풀어줘야 해요.',
+    });
+    cautionPoints.push('말투 하나로 서운함이 쌓이기 쉬우니, 오해는 그날 바로 풀어 주세요.');
+  }
+
+  // 겉궁합: 띠(년지) 관계
+  const yearPair = `${self.year.branch}${partner.year.branch}`;
+  const yearRule =
+    BRANCH_HARMONY_PAIRS.has(yearPair)
+      ? { delta: W.yearHarmony, label: '띠 궁합이 맞물림 (겉궁합 육합)', reason: '처음 만났을 때 서로 편하게 느끼는 띠 조합이에요.' }
+      : isBranchHalfTrine(self.year.branch, partner.year.branch)
+        ? { delta: W.yearTrine, label: '띠가 같은 편 (겉궁합 반합)', reason: '같은 목표 앞에서 손발이 잘 맞는 띠 조합이에요.' }
+        : BRANCH_CLASH_PAIRS.has(yearPair)
+          ? { delta: W.yearClash, label: '띠가 부딪힘 (겉궁합 충)', reason: '생활 리듬과 겉모습에서 부딪히기 쉬운 띠 조합이에요.' }
+          : BRANCH_WONJIN_PAIRS.has(yearPair)
+            ? { delta: W.yearWonjin, label: '띠가 엇갈림 (겉궁합 원진)', reason: '괜히 서운한 일이 생기기 쉬운 띠 조합이에요.' }
+            : null;
+  if (yearRule) {
+    score += yearRule.delta;
+    if (yearRule.delta > 0) longevity += 4;
+    else tension += 6;
+    scoreBreakdown.push(yearRule);
   }
 
   if (partner.dominantElement === self.weakElement) {
-    score += 6;
+    score += W.fillWeak;
     longevity += 8;
     scoreBreakdown.push({
       label: '빈틈을 채우는 보완',
-      delta: 6,
+      delta: W.fillWeak,
       reason: `내게 부족한 ${ELEMENT_META[self.weakElement].plainName.split(' · ')[0]} 에너지를 상대가 채워줘요.`,
     });
   }
   if (self.dominantElement === partner.weakElement) {
-    score += 4;
+    score += W.fillPartner;
     romance += 6;
     scoreBreakdown.push({
       label: '상대에게 꼭 필요한 자극',
-      delta: 4,
+      delta: W.fillPartner,
       reason: '상대가 평소 목말라하던 매력을 내가 갖고 있어요.',
     });
   }
 
   if (self.dayMaster.yinYang !== partner.dayMaster.yinYang) {
-    score += 3;
+    score += W.yinYang;
     romance += 5;
     scoreBreakdown.push({
       label: '외향·내향 균형',
-      delta: 3,
+      delta: W.yinYang,
       reason: '한쪽이 끌면 한쪽이 받아주는 대화 리듬이 자연스러워요.',
     });
   }
@@ -269,7 +345,7 @@ export function evaluateCompatibility(
     tips.push(cMeta.chatTip);
   }
 
-  const finalScore = clampScore(score, 48, 99);
+  const finalScore = clampScore(score, W.min, 99);
   const withPartner = josa(safePartnerName, '와/과');
 
   let grade = '은근히 스며드는 사이';
@@ -342,4 +418,24 @@ export function evaluateCompatibility(
     qaItems,
     trianglePrompt,
   };
+}
+
+/* ───────── 일운(오늘의 운세)에서도 쓰는 합·충 판정 ───────── */
+
+export type BranchRelation = 'same' | 'clash' | 'harmony' | 'wonjin' | 'trine' | 'none';
+
+/** 두 지지의 관계. 같은 글자 > 충 > 육합 > 원진 > 반합(왕지 포함) 순으로 하나만 고른다 */
+export function branchRelation(a: string, b: string): BranchRelation {
+  if (a === b) return 'same';
+  const pair = a + b;
+  if (BRANCH_CLASH_PAIRS.has(pair)) return 'clash';
+  if (BRANCH_HARMONY_PAIRS.has(pair)) return 'harmony';
+  if (BRANCH_WONJIN_PAIRS.has(pair)) return 'wonjin';
+  if (isBranchHalfTrine(a, b)) return 'trine';
+  return 'none';
+}
+
+/** 천간합 (갑기·을경·병신·정임·무계) */
+export function isStemHarmony(a: string, b: string): boolean {
+  return STEM_HARMONY_PAIRS.has(a + b);
 }
