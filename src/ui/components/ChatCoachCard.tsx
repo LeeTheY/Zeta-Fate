@@ -1,0 +1,371 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Download, Lightbulb, Loader2, MessagesSquare, Radio, RotateCcw, Shuffle } from 'lucide-react';
+import type { ElementKey } from '../../shared/types';
+import { APPROACH_OPTIONS } from '../../engine/reactionSimulator';
+import { CHAT_LOG_MAX_CHARS, coachChat, splitChatLog, type ChatTurn, type Speaker } from '../../engine/chatCoach';
+import { josa } from '../../shared/korean';
+import { SHORT_NOTICE } from '../../shared/notices';
+import { ApproachEmblem } from './SajuIcons';
+import { CopyButton, Panel, SectionTitle } from './ui';
+import { CHAT_IMPORT_MESSAGE, canImportChat, importChatFromZetaTab, readZetaRoom, type RoomTab } from '../chatImport';
+
+interface Props {
+  selfName: string;
+  characterName: string;
+  characterElement: ElementKey;
+  /** 같은 플롯의 다른 캐릭터 이름 (다인 플롯에서 코칭 대상이 아닌 말을 가려낸다) */
+  otherNames?: string[];
+}
+
+/** 자동 이어 보기: 채팅방을 다시 읽는 간격 */
+const FOLLOW_MS = 4000;
+/** 직접 바꾼 화자를 기억할 열쇠: 앞 80자 + 같은 문장이 몇 번째로 나왔는지 (반복 문장끼리 섞이지 않게) */
+function turnKeys(list: ChatTurn[]): string[] {
+  const seen = new Map<string, number>();
+  return list.map((t) => {
+    const head = t.text.slice(0, 80);
+    const n = (seen.get(head) ?? 0) + 1;
+    seen.set(head, n);
+    return `${head}#${n}`;
+  });
+}
+
+const MOOD_STYLE = {
+  훈훈해요: 'text-success',
+  무난해요: 'text-fg-2',
+  식었어요: 'text-info',
+} as const;
+
+/**
+ * 대화 코칭: 제타 채팅을 가져오거나 붙여 넣으면 이 기기 안에서만 나눠 보고 조언한다 (저장하지 않음).
+ * - 채팅방에서 가져오기: 채팅 본문 iframe(frame.pingpong.ai) 권한을 버튼을 누를 때만 요청해 화면의 말풍선을 읽는다.
+ * - 붙여넣기: 권한 없이도 늘 쓸 수 있는 기본 방법. 가져오기에 실패하면 이쪽으로 안내한다.
+ */
+export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, characterElement, otherNames = [] }) => {
+  const [draft, setDraft] = useState('');
+  const [rawTurns, setRawTurns] = useState<ChatTurn[] | null>(null);
+  const [source, setSource] = useState<'paste' | 'room'>('paste');
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState('');
+  const [follow, setFollow] = useState(true);
+  const [followNote, setFollowNote] = useState('');
+  const room = useRef<RoomTab | null>(null);
+  const [lineIdx, setLineIdx] = useState(0);
+  /** 사용자가 직접 바꾼 화자 (자동 이어 보기로 다시 읽어도 유지) */
+  const manual = useRef(new Map<string, Speaker>());
+  const importable = canImportChat();
+  const names = useMemo(() => ({ partnerName: characterName, otherNames }), [characterName, otherNames]);
+
+  // 위에서 다른 캐릭터를 고르면 그 캐릭터 말이 코칭 대상이 된다 (이름표로 다시 나눔)
+  const keys = useMemo(() => (rawTurns ? turnKeys(rawTurns) : []), [rawTurns]);
+  const turns = useMemo(() => {
+    if (!rawTurns) return null;
+    return rawTurns.map((t, i) => {
+      const forced = manual.current.get(keys[i]);
+      if (forced) return { ...t, speaker: forced, guessed: false };
+      if (t.speaker === 'me' || !t.name) return t;
+      return { ...t, speaker: (t.name === characterName ? 'partner' : 'other') as Speaker };
+    });
+  }, [rawTurns, keys, characterName]);
+
+  const report = useMemo(
+    () => (turns ? coachChat(turns, { partnerName: characterName, partnerElement: characterElement, otherNames }) : null),
+    [turns, characterName, characterElement, otherNames]
+  );
+  useEffect(() => setLineIdx(0), [report?.nextLine]);
+
+  const analyze = () => {
+    const next = splitChatLog(draft, { partnerName: characterName, selfName, otherNames });
+    manual.current.clear();
+    setSource('paste');
+    setRawTurns(next.length ? next : null);
+  };
+
+  const importFromRoom = async () => {
+    if (importing) return;
+    setImporting(true);
+    setImportError('');
+    // 권한 요청은 클릭 제스처 안에서 바로 일어나야 해서 다른 await보다 먼저 부른다
+    const result = await importChatFromZetaTab(names);
+    setImporting(false);
+    if (result.ok) {
+      manual.current.clear();
+      setSource('room');
+      room.current = result.room;
+      setFollow(true);
+      setFollowNote('');
+      setRawTurns(result.turns);
+    } else {
+      setImportError(CHAT_IMPORT_MESSAGE[result.reason]);
+    }
+  };
+
+  // 자동 이어 보기: 채팅방에서 가져온 뒤, 새 말이 오가면 몇 초 안에 코칭을 다시 계산한다.
+  // 이미 허용된 권한으로만 읽고(창을 띄우지 않음), 사이드패널이 가려져 있으면 쉰다.
+  useEffect(() => {
+    const pinned = room.current;
+    if (source !== 'room' || !follow || !rawTurns || !pinned) return;
+    let stopped = false;
+    const tick = async () => {
+      if (document.hidden) return;
+      const result = await readZetaRoom(names, pinned);
+      if (stopped) return;
+      if (!result.ok) {
+        if (result.reason === 'room_changed') {
+          setFollow(false);
+          setFollowNote('');
+          setImportError(CHAT_IMPORT_MESSAGE.room_changed);
+        }
+        return;
+      }
+      setFollowNote('');
+      setRawTurns((prev) => {
+        const sig = (list: ChatTurn[] | null) => (list ?? []).map((t) => `${t.speaker}:${t.name ?? ''}:${t.text}`).join('|');
+        return sig(prev) === sig(result.turns) ? prev : result.turns;
+      });
+    };
+    const id = window.setInterval(tick, FOLLOW_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+    };
+  }, [source, follow, names, rawTurns !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 누를 때마다 나 → 대상 캐릭터 → (다인 플롯이면) 다른 캐릭터 → 나 순서로 돈다
+  const flip = (t: ChatTurn, i: number) => {
+    const order: Speaker[] = otherNames.length ? ['me', 'partner', 'other'] : ['me', 'partner'];
+    const next = order[(order.indexOf(t.speaker) + 1) % order.length];
+    manual.current.set(keys[i], next);
+    setRawTurns((prev) => (prev ? [...prev] : prev));
+  };
+
+  const reset = () => {
+    manual.current.clear();
+    room.current = null;
+    setRawTurns(null);
+    setDraft('');
+    setImportError('');
+    setFollowNote('');
+  };
+
+  const speakerLabel = (t: ChatTurn) => (t.speaker === 'me' ? selfName || '나' : t.speaker === 'other' ? (t.name ?? '다른 캐릭터') : characterName);
+  const lines = report?.nextLines ?? [];
+  const shownLine = lines[lineIdx % Math.max(1, lines.length)] ?? report?.nextLine ?? '';
+
+  const nextLabel = report ? APPROACH_OPTIONS.find((o) => o.key === report.nextLineApproach)!.label : '';
+
+  return (
+    <Panel aria-labelledby="coach-title">
+      <SectionTitle
+        id="coach-title"
+        className="mb-1"
+        icon={<MessagesSquare className="h-4 w-4 text-primary-soft" aria-hidden="true" />}
+      >
+        대화 코칭
+      </SectionTitle>
+
+      {!turns ? (
+        <>
+          <p className="mb-3 text-xs leading-relaxed text-fg-3">
+            {importable
+              ? '제타 채팅방을 열어 둔 채 가져오거나, 대화를 복사해 붙여 넣어 주세요.'
+              : '제타 채팅창에서 대화를 드래그해 복사한 뒤 붙여 넣어 주세요.'}{' '}
+            이 기기 안에서만 분석하고 어디에도 저장하지 않아요. {SHORT_NOTICE.coach}
+          </p>
+          {importable && (
+            <div className="mb-3">
+              <button
+                type="button"
+                onClick={importFromRoom}
+                disabled={importing}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-primary-soft/45 bg-primary/15 py-2 text-xs font-bold text-primary-soft transition-colors hover:bg-primary/25 disabled:opacity-60"
+              >
+                {importing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {importing ? '대화 읽는 중…' : '지금 채팅방에서 가져오기'}
+              </button>
+              <p className="mt-1 text-[11px] leading-relaxed text-fg-4">
+                처음 한 번 크롬이 채팅창 읽기 권한을 물어봐요. 화면에 불러온 대화까지만 가져와요.
+              </p>
+              {importError && (
+                <p role="alert" className="mt-1.5 text-xs text-warning">
+                  {importError}
+                </p>
+              )}
+            </div>
+          )}
+          <label htmlFor="coach-input" className="sr-only">
+            {josa(characterName, '와/과')} 나눈 대화 붙여넣기
+          </label>
+          <textarea
+            id="coach-input"
+            value={draft}
+            // 너무 길면 최근 대화(끝부분)를 남긴다: 코칭은 마지막 답을 기준으로 한다
+            onChange={(e) => setDraft(e.target.value.slice(-CHAT_LOG_MAX_CHARS))}
+            rows={5}
+            placeholder={`${characterName}\n*창밖을 보다가 고개를 돌린다.* "왔어요?"\n\n나\n*가방을 내려놓으며* "오늘 좀 늦었죠. 기다렸어요?"`}
+            className="field w-full resize-y px-3 py-2.5 text-xs leading-relaxed"
+          />
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="text-[11px] tabular-nums text-fg-4">
+              {draft.length.toLocaleString()} / {CHAT_LOG_MAX_CHARS.toLocaleString()}자
+            </span>
+            <button
+              type="button"
+              onClick={analyze}
+              disabled={!draft.trim()}
+              className="rounded-lg bg-primary px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              코칭 받기
+            </button>
+          </div>
+        </>
+      ) : (
+        report && (
+          <div className="mt-2 space-y-3">
+            {/* 한 줄 결론 + 지표 */}
+            <div className="rounded-xl bg-well p-3">
+              <p className="text-body font-bold text-fg">{report.headline}</p>
+              {!report.tooShort && (
+                <p className="mt-1 text-[11px] text-fg-3">
+                  방금 {characterName}: <span className="font-semibold text-fg-2">{report.lastPartnerCueLabel}</span>
+                </p>
+              )}
+              <dl className="mt-2 grid grid-cols-4 gap-1 text-center">
+                {[
+                  { k: '분위기', v: report.mood.label, cls: MOOD_STYLE[report.mood.label] },
+                  { k: '내 답 길이', v: `${report.myAvgLen}자`, cls: 'text-fg' },
+                  { k: '질문', v: `${Math.round(report.questionRate * 100)}%`, cls: 'text-fg' },
+                  { k: '*지문*', v: `${Math.round(report.actionRate * 100)}%`, cls: 'text-fg' },
+                ].map((m) => (
+                  <div key={m.k} className="rounded-lg bg-surface px-1 py-1.5">
+                    <dt className="text-[11px] text-fg-4">{m.k}</dt>
+                    <dd className={`text-xs font-bold tabular-nums ${m.cls}`}>{m.v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+
+            {source === 'room' && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2">
+                <p className="flex items-center gap-1.5 text-xs text-fg-2">
+                  <Radio className={`h-3.5 w-3.5 ${follow ? 'text-success' : 'text-fg-4'}`} aria-hidden="true" />
+                  {follow ? followNote || '이 채팅방의 새 메시지를 몇 초마다 다시 읽어요' : '자동 따라가기를 멈췄어요'}
+                </p>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={follow}
+                  onClick={() => setFollow((v) => !v)}
+                  className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
+                >
+                  {follow ? '따라가기 멈추기' : '따라가기 켜기'}
+                </button>
+              </div>
+            )}
+
+            {report.lastSpeakerOther && (
+              <p className="rounded-xl bg-well px-3 py-2 text-xs leading-relaxed text-fg-3">
+                마지막으로 답한 캐릭터는 <span className="font-semibold text-fg-2">{report.lastSpeakerOther}</span>예요.{' '}
+                {josa(report.lastSpeakerOther, '을/를')} 기준으로 보려면 위 캐릭터 목록에서 {josa(report.lastSpeakerOther, '을/를')} 골라 주세요.
+              </p>
+            )}
+
+            {report.strengths.length > 0 && (
+              <ul className="space-y-1.5">
+                {report.strengths.map((s) => (
+                  <li key={s} className="flex gap-1.5 text-xs leading-relaxed text-fg-2">
+                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
+                    {s}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {report.tips.length > 0 && (
+              <ul className="space-y-2">
+                {report.tips.map((t) => (
+                  <li key={t.title} className="rounded-xl border border-line p-3">
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-warning">
+                      <Lightbulb className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      {t.title}
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-fg-2">{t.body}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {/* 다음 대사 */}
+            <div className="rounded-xl border border-primary-soft/40 bg-primary/10 p-3">
+              <div className="mb-1.5 flex items-center gap-2">
+                <ApproachEmblem approach={report.nextLineApproach} active />
+                <p className="text-xs font-semibold text-primary-soft">다음에 이렇게 이어 가 보세요 · {nextLabel}</p>
+              </div>
+              <p className="text-body text-fg" aria-live="polite">
+                {shownLine}
+              </p>
+              <div className="mt-2 flex items-center justify-end gap-2">
+                {lines.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setLineIdx((i) => (i + 1) % lines.length)}
+                    className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg"
+                  >
+                    <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
+                    다른 대사 ({(lineIdx % lines.length) + 1}/{lines.length})
+                  </button>
+                )}
+                <CopyButton text={shownLine} label="대사 복사" variant="primary" size="sm" />
+              </div>
+            </div>
+
+            {/* 나눈 결과 확인·수정 */}
+            <details className="group rounded-xl border border-line">
+              <summary className="flex cursor-pointer list-none items-start gap-1.5 px-3 py-2 text-xs text-fg-3 hover:text-fg">
+                <ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+                <span>
+                {source === 'room' ? '채팅방에서 ' : ''}대화 {turns.length}턴으로 나눴어요 (내 말 {report.myTurns} · {characterName} {report.partnerTurns}
+                {report.otherTurns > 0 ? ` · 다른 캐릭터 ${report.otherTurns}` : ''}) — 말한 사람이 틀렸으면 눌러서 바꿔 주세요
+                </span>
+              </summary>
+              <ol className="max-h-64 space-y-1 overflow-y-auto border-t border-line p-2">
+                {turns.map((t, i) => (
+                  <li key={t.id} className="flex items-start gap-2">
+                    <button
+                      type="button"
+                      onClick={() => flip(t, i)}
+                      aria-label={`${t.id + 1}번째 말: 지금 ${speakerLabel(t)}. 눌러서 바꾸기`}
+                      className={`mt-0.5 w-14 shrink-0 truncate rounded-md px-1.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                        t.speaker === 'me'
+                          ? 'bg-primary/25 text-primary-soft'
+                          : t.speaker === 'other'
+                            ? 'bg-well text-fg-4'
+                            : 'bg-surface-2 text-fg-2'
+                      }`}
+                    >
+                      {speakerLabel(t)}
+                    </button>
+                    <p className="line-clamp-2 text-[11px] leading-relaxed text-fg-3">{t.text}</p>
+                  </li>
+                ))}
+              </ol>
+            </details>
+
+            <button
+              type="button"
+              onClick={reset}
+              className="flex items-center gap-1 text-xs text-fg-3 transition-colors hover:text-fg"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              다른 대화 붙여넣기
+            </button>
+          </div>
+        )
+      )}
+    </Panel>
+  );
+};
