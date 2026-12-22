@@ -4,88 +4,269 @@ import type {
   UserBirthInput,
   ZetaPlotContext,
 } from './types';
+import { isDemoPlotId, withoutDemoEntries } from './history';
 
+/**
+ * 저장 위치 두 곳
+ * - 동기화 저장소(chrome.storage.sync): 내 생일·닉네임, 직접 입력한 캐릭터 생일, 인연 도감.
+ *   크롬 동기화를 켠 같은 구글 계정의 다른 기기로 따라간다. 동기화가 꺼져 있으면 이 기기에만 남는다.
+ *   도감·캐릭터 생일은 항목마다 키를 따로 둬서, 두 기기에서 따로 추가한 기록이 서로 덮어쓰지 않고 합쳐진다.
+ * - 기기 저장소(chrome.storage.local): 최근 플롯·캐릭터 소개 캐시. 크고 페이지를 열면 다시 읽으므로 옮기지 않는다.
+ * 확장 저장소가 없는 개발 미리보기에서는 둘 다 localStorage를 쓴다.
+ */
 const KEYS = {
   USER_BIRTH: 'zeta_saju_user_birth',
-  HISTORY: 'zeta_saju_history',
-  OVERRIDES: 'zeta_saju_char_overrides',
+  /** v7.8 이전: 도감 배열·캐릭터 생일 객체를 기기 저장소에 통째로 두던 키 (처음 실행 때 동기화 저장소로 옮김) */
+  LEGACY_HISTORY: 'zeta_saju_history',
+  LEGACY_OVERRIDES: 'zeta_saju_char_overrides',
   PLOT_CACHE: 'zeta_saju_plot_cache',
   LAST_CONTEXT: 'zeta_saju_last_context',
 } as const;
+const HISTORY_PREFIX = 'zeta_saju_h:';
+const OVERRIDE_PREFIX = 'zeta_saju_ov:';
+export const HISTORY_LIMIT = 40;
+/** 동기화 저장소의 항목당 한도(8KB)보다 넉넉히 작게 */
+const SYNC_ITEM_BUDGET = 6000;
 
-const hasChromeStorage = (): boolean =>
-  typeof chrome !== 'undefined' && Boolean(chrome.storage?.local);
-
-async function getItem<T>(key: string): Promise<T | null> {
-  try {
-    if (hasChromeStorage()) {
-      const res = await chrome.storage.local.get(key);
-      return (res?.[key] as T) ?? null;
-    }
-    if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : null;
-  } catch {
-    return null;
-  }
+type Items = Record<string, unknown>;
+interface Area {
+  name: 'sync' | 'local' | 'web';
+  get(keys: string[] | null): Promise<Items>;
+  set(items: Items): Promise<void>;
+  remove(keys: string[]): Promise<void>;
 }
 
-async function setItem<T>(key: string, value: T): Promise<void> {
-  try {
-    if (hasChromeStorage()) {
-      await chrome.storage.local.set({ [key]: value });
-      return;
-    }
+const webArea: Area = {
+  name: 'web',
+  async get(keys) {
+    if (typeof localStorage === 'undefined') return {};
+    const list = keys ?? Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '');
+    const out: Items = {};
+    list.forEach((k) => {
+      const raw = localStorage.getItem(k);
+      if (raw === null) return;
+      try {
+        out[k] = JSON.parse(raw);
+      } catch {
+        // 이 앱이 쓰지 않은 값은 건너뛴다
+      }
+    });
+    return out;
+  },
+  async set(items) {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(key, JSON.stringify(value));
+    Object.entries(items).forEach(([k, v]) => localStorage.setItem(k, JSON.stringify(v)));
+  },
+  async remove(keys) {
+    if (typeof localStorage === 'undefined') return;
+    keys.forEach((k) => localStorage.removeItem(k));
+  },
+};
+
+function chromeArea(name: 'sync' | 'local'): Area | null {
+  if (typeof chrome === 'undefined') return null;
+  const area = chrome.storage?.[name];
+  if (!area) return null;
+  return {
+    name,
+    get: async (keys) => ((await area.get(keys)) ?? {}) as Items,
+    set: (items) => area.set(items),
+    remove: (keys) => area.remove(keys),
+  };
+}
+
+const syncArea = (): Area => chromeArea('sync') ?? chromeArea('local') ?? webArea;
+const localArea = (): Area => chromeArea('local') ?? webArea;
+
+async function safe<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await fn();
   } catch {
-    // 스토리지 쿼터 초과 또는 접근 불가 시 앱 크래시 방지
+    // 쿼터 초과·쓰기 빈도 제한·접근 불가에도 앱은 멈추지 않는다 (다음 저장 때 다시 시도)
+    return fallback;
   }
 }
+
+async function getItem<T>(key: string, area: Area = localArea()): Promise<T | null> {
+  return safe(async () => ((await area.get([key]))[key] as T) ?? null, null);
+}
+
+/** 저장에 성공하면 true (쿼터 초과·쓰기 빈도 제한이면 false) */
+async function setItem<T>(key: string, value: T, area: Area = localArea()): Promise<boolean> {
+  return safe(async () => {
+    await area.set({ [key]: value });
+    return true;
+  }, false);
+}
+
+function pick<T>(items: Items, prefix: string): Array<[string, T]> {
+  return Object.entries(items)
+    .filter(([k]) => k.startsWith(prefix))
+    .map(([k, v]) => [k.slice(prefix.length), v as T]);
+}
+
+/** 동기화 항목 한도를 넘지 않게: 너무 크면 이미지 주소부터 뺀다 */
+function compactEntry(entry: HistoryEntry): HistoryEntry {
+  if (JSON.stringify(entry).length <= SYNC_ITEM_BUDGET) return entry;
+  const { imageUrl: _drop, ...rest } = entry;
+  return rest;
+}
+
+/* ---------- v7.8 이전 기기 저장 → 동기화 저장 1회 이전 ---------- */
+
+let migration: Promise<void> | null = null;
+function ensureMigrated(): Promise<void> {
+  migration ??= safe(async () => {
+    const sync = syncArea();
+    const local = localArea();
+    const legacy = await local.get([KEYS.USER_BIRTH, KEYS.LEGACY_HISTORY, KEYS.LEGACY_OVERRIDES]);
+    const hasLegacyLists = KEYS.LEGACY_HISTORY in legacy || KEYS.LEGACY_OVERRIDES in legacy;
+    const separateAreas = sync.name !== local.name;
+    const legacyBirth = separateAreas ? legacy[KEYS.USER_BIRTH] : undefined;
+    if (!hasLegacyLists && !legacyBirth) return;
+
+    const current = await sync.get(null);
+    const writes: Items = {};
+    if (legacyBirth && !current[KEYS.USER_BIRTH]) writes[KEYS.USER_BIRTH] = legacyBirth;
+    const oldHistory = legacy[KEYS.LEGACY_HISTORY];
+    if (Array.isArray(oldHistory)) {
+      withoutDemoEntries(oldHistory as HistoryEntry[])
+        .slice(0, HISTORY_LIMIT)
+        .forEach((e) => {
+          const k = HISTORY_PREFIX + e.key;
+          const there = current[k] as HistoryEntry | undefined;
+          if (!there || there.updatedAt < e.updatedAt) writes[k] = compactEntry(e);
+        });
+    }
+    const oldOverrides = legacy[KEYS.LEGACY_OVERRIDES];
+    if (oldOverrides && typeof oldOverrides === 'object') {
+      Object.entries(oldOverrides as Record<string, CharacterBirthOverride>).forEach(([charKey, ov]) => {
+        if (!current[OVERRIDE_PREFIX + charKey]) writes[OVERRIDE_PREFIX + charKey] = ov;
+      });
+    }
+    if (Object.keys(writes).length) await sync.set(writes);
+    const stale: string[] = [KEYS.LEGACY_HISTORY, KEYS.LEGACY_OVERRIDES];
+    if (separateAreas) stale.push(KEYS.USER_BIRTH);
+    await local.remove(stale);
+  }, undefined);
+  return migration;
+}
+
+/** 테스트용: 이전 상태를 다시 검사하게 한다 */
+export function resetMigrationForTest(): void {
+  migration = null;
+}
+
+/* ---------- 동기화 저장소: 내 생일 ---------- */
 
 export async function loadUserBirth(): Promise<UserBirthInput | null> {
-  return getItem<UserBirthInput>(KEYS.USER_BIRTH);
+  await ensureMigrated();
+  return getItem<UserBirthInput>(KEYS.USER_BIRTH, syncArea());
 }
 
-export async function saveUserBirth(input: UserBirthInput): Promise<void> {
-  await setItem(KEYS.USER_BIRTH, input);
+export async function saveUserBirth(input: UserBirthInput): Promise<boolean> {
+  return setItem(KEYS.USER_BIRTH, input, syncArea());
 }
+
+/* ---------- 동기화 저장소: 인연 도감 ---------- */
 
 export async function loadHistory(): Promise<HistoryEntry[]> {
-  const res = await getItem<HistoryEntry[]>(KEYS.HISTORY);
-  return Array.isArray(res) ? res : [];
+  await ensureMigrated();
+  const area = syncArea();
+  const all = await safe(() => area.get(null), {} as Items);
+  const list = withoutDemoEntries(pick<HistoryEntry>(all, HISTORY_PREFIX).map(([, e]) => e))
+    .filter((e) => e && typeof e.key === 'string')
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  // 여러 기기에서 합쳐져 한도를 넘으면 오래된 기록부터 정리
+  const overflow = list.slice(HISTORY_LIMIT);
+  if (overflow.length) await safe(() => area.remove(overflow.map((e) => HISTORY_PREFIX + e.key)), undefined);
+  return list.slice(0, HISTORY_LIMIT);
 }
 
+const sameExceptTime = (a: HistoryEntry, b: HistoryEntry) =>
+  JSON.stringify({ ...a, updatedAt: 0 }) === JSON.stringify({ ...b, updatedAt: 0 });
+
 export async function upsertHistoryEntry(entry: HistoryEntry): Promise<HistoryEntry[]> {
-  const list = await loadHistory();
-  const filtered = list.filter((item) => item.key !== entry.key);
-  const next = [entry, ...filtered].slice(0, 40);
-  await setItem(KEYS.HISTORY, next);
-  return next;
+  if (isDemoPlotId(entry.plotId)) return loadHistory();
+  const area = syncArea();
+  const k = HISTORY_PREFIX + entry.key;
+  const there = (await safe(() => area.get([k]), {} as Items))[k] as HistoryEntry | undefined;
+  const next = compactEntry(entry);
+  // 같은 캐릭터를 잠깐 다시 본 것만으로는 쓰지 않는다 (동기화 쓰기 횟수 제한 대비)
+  const unchanged = there && sameExceptTime(there, next) && next.updatedAt - there.updatedAt < 60_000;
+  if (!unchanged) await setItem(k, next, area);
+  return loadHistory();
+}
+
+export async function removeHistoryEntry(key: string): Promise<HistoryEntry[]> {
+  await safe(() => syncArea().remove([HISTORY_PREFIX + key]), undefined);
+  return loadHistory();
 }
 
 export async function clearHistory(): Promise<void> {
-  await setItem(KEYS.HISTORY, []);
+  const area = syncArea();
+  const all = await safe(() => area.get(null), {} as Items);
+  const keys = Object.keys(all).filter((k) => k.startsWith(HISTORY_PREFIX));
+  if (keys.length) await safe(() => area.remove(keys), undefined);
 }
 
+/* ---------- 동기화 저장소: 직접 입력한 캐릭터 생일 ---------- */
+
 export async function loadOverrides(): Promise<Record<string, CharacterBirthOverride>> {
-  const res = await getItem<Record<string, CharacterBirthOverride>>(KEYS.OVERRIDES);
-  return res && typeof res === 'object' ? res : {};
+  await ensureMigrated();
+  const all = await safe(() => syncArea().get(null), {} as Items);
+  return Object.fromEntries(pick<CharacterBirthOverride>(all, OVERRIDE_PREFIX));
 }
+
+/** 직접 입력한 캐릭터 생일 최대 개수 (동기화 저장소 항목 한도 512개 중 도감·내 정보 몫을 남긴다) */
+export const OVERRIDE_LIMIT = 300;
 
 export async function saveOverride(
   charKey: string,
   override: CharacterBirthOverride | null
-): Promise<Record<string, CharacterBirthOverride>> {
-  const current = await loadOverrides();
+): Promise<{ overrides: Record<string, CharacterBirthOverride>; ok: boolean }> {
+  const area = syncArea();
+  let ok = true;
   if (override) {
-    current[charKey] = override;
+    const current = await loadOverrides();
+    const isNew = !(charKey in current);
+    ok = isNew && Object.keys(current).length >= OVERRIDE_LIMIT ? false : await setItem(OVERRIDE_PREFIX + charKey, override, area);
   } else {
-    delete current[charKey];
+    ok = await safe(async () => {
+      await area.remove([OVERRIDE_PREFIX + charKey]);
+      return true;
+    }, false);
   }
-  await setItem(KEYS.OVERRIDES, current);
-  return current;
+  return { overrides: await loadOverrides(), ok };
 }
+
+/* ---------- 다른 기기에서 바뀐 내용 반영 ---------- */
+
+export interface SyncedChange {
+  birth: boolean;
+  history: boolean;
+  overrides: boolean;
+}
+
+/** 동기화 저장소가 바뀌면(다른 기기 포함) 어떤 묶음이 바뀌었는지 알려 준다. 해제 함수를 돌려준다 */
+export function onSyncedDataChanged(cb: (change: SyncedChange) => void): () => void {
+  if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) return () => {};
+  const watched = syncArea().name;
+  const listener = (changes: Record<string, unknown>, areaName: string) => {
+    if (areaName !== watched) return;
+    const keys = Object.keys(changes);
+    const change = {
+      birth: keys.includes(KEYS.USER_BIRTH),
+      history: keys.some((k) => k.startsWith(HISTORY_PREFIX)),
+      overrides: keys.some((k) => k.startsWith(OVERRIDE_PREFIX)),
+    };
+    if (change.birth || change.history || change.overrides) cb(change);
+  };
+  chrome.storage.onChanged.addListener(listener);
+  return () => chrome.storage.onChanged.removeListener(listener);
+}
+
+/* ---------- 기기 저장소: 플롯 캐시 ---------- */
 
 export async function cachePlotContext(ctx: ZetaPlotContext): Promise<void> {
   if (!ctx || ctx.isDemo) return;
@@ -117,4 +298,22 @@ export async function findCachedPlotByTitle(title: string): Promise<ZetaPlotCont
     list[0] ??
     null
   );
+}
+
+/**
+ * 유의사항의 "저장된 정보 모두 지우기": 이 앱이 쓰는 키만 지운다 (다른 확장·사이트 데이터는 건드리지 않음).
+ * 동기화 저장소도 지우므로 같은 계정의 다른 기기에서도 함께 지워진다.
+ */
+export async function clearAllSavedData(): Promise<void> {
+  const ours = (k: string) =>
+    (Object.values(KEYS) as string[]).includes(k) ||
+    k.startsWith(HISTORY_PREFIX) ||
+    k.startsWith(OVERRIDE_PREFIX) ||
+    k.startsWith('zeta_fate_opened_'); // 운명의 패 열람 기록 (localStorage)
+  for (const area of new Set([syncArea(), localArea(), webArea])) {
+    await safe(async () => {
+      const keys = Object.keys(await area.get(null)).filter(ours);
+      if (keys.length) await area.remove(keys);
+    }, undefined);
+  }
 }
