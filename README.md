@@ -46,7 +46,7 @@
     </td>
     <td width="50%" valign="top">
       <strong>2. 3D 궁합 요약 카드 &amp; 대화 태도 시뮬레이터</strong><br />
-      마우스 추종 3D 틸트·홀로그램 광택 요약 카드, 점수 가감 분해 드로어, 4가지 대화 태도(다정·직진·밀당·속마음) 반응 시뮬레이터, 오행 비교 바·관계도와 Q&amp;A를 표시합니다.<br /><br />
+      커서 추종 스포트라이트·오행 오로라 요약 카드와 "가장 잘 먹히는 한마디" 원클릭 복사, 점수 가감 분해 드로어, 4가지 대화 태도(다정·직진·밀당·속마음) 반응 시뮬레이터, 오행 비교 바·관계도와 Q&amp;A를 표시합니다.<br /><br />
       <blockquote>📷 <strong>사주 궁합 탭 화면 사진 삽입 예정</strong></blockquote>
     </td>
   </tr>
@@ -85,13 +85,16 @@
 | **제타 DOM 자동 인식** | `/ko/plots/<uuid>/profile`에서 제목(`PlotBasic span.title1`), 소개, 다인 등장인물 카드(`PlotCharacter`, `PlotCharacterAbout`, 시맨틱 fallback), 생일/나이 자동 추출 | 구현 완료 |
 | **실시간 탭 동기화 & 자동 재주입** | 탭 전환(`tabs.onActivated`) 및 `동기화` 클릭(`FORCE_REFRESH_ZETA_TAB`) 시 활성 제타 탭을 탐색하고, 확장 리로드 등으로 끊긴 탭에는 `chrome.scripting.executeScript`로 `content.js`를 무중단 재주입 후 추출 | 구현 완료 |
 | **채팅방 자동 연동** | 상세 페이지 방문 시 `chrome.storage.local`에 플롯 캐싱 후 `/ko/rooms/<uuid>` 진입 시 헤더 제목(`[data-testid="chat-header-profile"] span`)과 매칭해 캐릭터 컨텍스트 유지 | 구현 완료 |
-| **3단계 사주 산출 Fallback** | `사용자 직접 설정` > `프로필 생일/나이 파싱` > `키워드 오행 추론 + 캐릭터 ID 결정적 시드` 우선순위로 모든 창작 캐릭터 대응 및 출처 배지 표기 | 구현 완료 |
-| **만세력 · 십신 · 한국어 조사 엔진** | 1900-01-01 갑술일 기준 60갑자 연·월·일·시주, 절기 근사, 윤년/무효 날짜 검증, 십신 10종 계산 및 한글 받침 판별 조사 자동화(`korean.ts`) | 구현 완료 |
-| **3D 요약 카드 & 심층 궁합 해설** | 마우스 추종 3D 틸트·홀로그램 스포트라이트 요약 카드(`InteractiveTiltCard.tsx`), `쉬운 풀이`/`명리 한자` 토글, 점수 카운트업·**「점수 이유」 가감 분해**, 오행 **비교 바 ↔ 관계도**, 4종 Q&amp;A | 구현 완료 |
+| **3단계 사주 산출 Fallback** | `사용자 직접 설정` > `프로필 생일/나이 파싱` > `키워드 오행 추론 + 캐릭터 ID 결정적 시드` 우선순위로 모든 창작 캐릭터 대응 및 출처 배지 표기. 나이 정보가 없으면 사용자와 동갑으로 계산 | 구현 완료 |
+| **만세력 · 십신 · 한국어 조사 엔진** | 1900-01-01 갑술일 기준 60갑자 연·월·일·시주, **1899~2101 분 단위 절입 시각표**(입춘·12절), 한국 서머타임·UTC+8:30 반영, 23시 정자시, 윤년/무효 날짜 검증, 십신 10종 계산 및 한글 받침 판별 조사 자동화(`korean.ts`) | 구현 완료 |
+| **요약 카드 & 심층 궁합 해설** | 커서 추종 스포트라이트·오행 오로라 요약 카드(`SpotlightCard.tsx`)와 호감 변화가 가장 큰 추천 대사 복사(주 액션), `쉽게`/`명리` 표기 전환, 점수 카운트업·**「점수 이유」 가감 분해**, 오행 **비교 바 ↔ 관계도**, 4종 Q&amp;A | 구현 완료 |
 | **대화 태도 시뮬레이터** | 4가지 대화 전략(`다정`·`직진`·`밀당`·`속마음`) × 5행 기질(20종)에 따른 호감·텐션 변화량, 캐릭터 속마음 독백, 맞춤 추천 대사 원클릭 복사 | 구현 완료 |
 | **다인 플롯 & 캐릭터끼리 궁합** | 등장인물 2인 이상 플롯에서 `[나와 궁합]` 순위 정렬 및 `[캐릭터끼리]` 전환, 두 캐릭터 사이에 끼어드는 삼각관계 상황 지시문 생성 | 구현 완료 |
-| **오늘의 케미 온도 · 장면 셔플 & 운명의 패** | 일진 연동 케미 온도(`°`), 추천 키워드/피할 태도, 톤별 3개 장면 셔플(`1/3~3/3`) 및 `상황 지시문만`/`대사까지 복사`, **열린 패가 영구 유지되는 3D 운명의 패 3장** | 구현 완료 |
-| **한글 PDF 리포트 & PNG 카드·도감** | 외부 폰트 서버 없이 한글이 깨지지 않는 **A4 2페이지 PDF 1.4 리포트**(`pdfExporter.ts`), 720×960 PNG 요약 카드(`cardRenderer.ts`), 필터형 인연 수집 도감 | 구현 완료 |
+| **오늘의 운세(일운) · 장면 셔플 & 운명의 패** | 오늘 일진을 내 일주·캐릭터 일주에 대 보는 일운(나의 오늘 십신, 캐릭터 일지와의 합·충·원진, 천간합)과 「왜 이런 풀이인가요?」 근거, 그 결과로 정한 케미 온도(`°`, 미지근→따뜻함→뜨거움→불타는 중 4단계 색과 온도계 막대), 추천 키워드/피할 태도, 톤별 3개 장면 셔플(`1/3~3/3`) 및 `상황 지시문만`/`대사까지 복사`, **열린 패가 영구 유지되는 3D 운명의 패 3장** | 구현 완료 |
+| **기기 간 동기화** | 닉네임·생년월일, 직접 입력한 캐릭터 생일, 인연 도감을 `chrome.storage.sync`에 항목별 키로 저장해 같은 구글 계정의 크롬끼리 합쳐서 동기화 (플롯 캐시는 기기별), 이전 버전 기록 자동 이전 | 구현 완료 (두 기기 실기 확인 전) |
+| **유의사항 · 개인정보** | 보험 안내문처럼 번호 붙인 '꼭 알아 두세요' 6개 항목(결과의 성격·캐릭터 정보·개인정보와 저장·권한·마음 건강·서비스 관계)을 앱 하단·PDF·PNG 카드에 표시(`notices.ts`), 저장된 정보 일괄 삭제 | 구현 완료 |
+| **대화 코칭** | 채팅방 자동 가져오기(권한은 첫 클릭 때만) + 4초마다 새 메시지를 따라가는 실시간 코칭, 또는 붙여넣기. 다인 플롯에서 대상·다른 캐릭터를 이름표로 구분하고, 캐릭터 마지막 답의 순간(질문·떠보기·당황·속마음·거리 두기)을 읽어 태도×순간별 대사 60개 중 이미 쓴 말을 빼고 추천 (규칙 기반, AI 아님) | 구현 완료 (자동 가져오기는 실크롬 확인 필요) |
+| **한글 PDF 리포트 & PNG 카드·도감** | 외부 폰트 서버 없이 한글이 깨지지 않는 **A4 2페이지 PDF 1.4 리포트**(`pdfExporter.ts`), 720×960 PNG 요약 카드(`cardRenderer.ts`), 필터·정렬형 인연 수집 도감(항목별 2단계 확인 삭제, 전체 비우기) | 구현 완료 |
 | **데모 체험 & 런타임 보호** | 제타 페이지 외부에서도 3종 프리셋(단일 기질 추론 / 다인 플롯 / 생일 기재형) 즉시 체험, `ErrorBoundary` 오류 복구 UI 제공 | 구현 완료 |
 
 > **현재 제약 사항**
@@ -105,11 +108,11 @@
 
 | 영역 | 기술 | 사용 목적 |
 | :--- | :--- | :--- |
-| **Extension Runtime** | Chrome Extension Manifest V3 (`sidePanel`, `storage`, `tabs`, `scripting`) | 사이드 패널 상주 UI, 활성 탭 동기화, 끊긴 탭 Content Script 라이브 재주입, 로컬 영속화 |
+| **Extension Runtime** | Chrome Extension Manifest V3 (`sidePanel`, `storage`, `scripting` + 호스트 권한 `zeta-ai.io`, 선택 권한 `frame.pingpong.ai`) | 사이드 패널 상주 UI, 활성 탭 동기화, 끊긴 탭 Content Script 라이브 재주입, 로컬 영속화 |
 | **Frontend** | React 19.1, TypeScript 5.8 | 3탭 사이드 패널 컴포넌트 아키텍처 및 도메인 타입 계약 |
-| **Styling & Typography** | Tailwind CSS 4.1, `pretendard` (`PretendardVariable.woff2`) | 제타 다크 토큰(`#151516`/`#1A1A1E`/`#6728FF`) 일치 UI, 로컬 가변 폰트 번들링 및 한글 가독성 조판 |
-| **Graphics & Export** | Custom SVG, CSS 3D Transform, Canvas 2D, Custom PDF 1.4 Writer | 3D 틸트·홀로그램 카드, 듀오톤 5행/태도 배지, 오행 오각형, 720×960 PNG 카드 및 2페이지 A4 PDF 생성 |
-| **Icons** | `lucide-react`, Custom Duotone SVG (`SajuIcons.tsx`) | UI 액션 아이콘 및 인터락 인연 링 브랜드 로고·5행·대화 태도 전용 글래스 배지 |
+| **Styling & Typography** | Tailwind CSS 4.1, `pretendard` (`PretendardVariable.woff2`) | `styles.css`의 `@theme` 디자인 토큰(표면 4단계·글자 4단계·제타 퍼플 `#6728FF`·오행 5색·글자 크기·모션)으로 전 화면 색/타이포 통일, 로컬 가변 폰트 번들링 및 한글 가독성 조판 |
+| **Graphics & Export** | Custom SVG, CSS 3D Transform, Canvas 2D, Custom PDF 1.4 Writer | 스포트라이트 카드·3D 운명의 패 뒤집기, 오행·대화 태도 스티커 아이콘(앱·PDF 공용 경로), 오행 오각형, 720×960 PNG 카드 및 2페이지 A4 PDF 생성 |
+| **Icons** | `lucide-react`, Custom SVG (`SajuIcons.tsx`) | UI 액션 아이콘(선 1.75), 인터락 인연 링 브랜드 로고, 오행 스티커(새싹·불꽃·언덕·보석·물방울, 표정 없음, `iconArt.ts`), 대화 태도 스티커 4종(하트 찻잔·화살 하트·자석·하트 말풍선), 시크릿 카드 부적 |
 | **Build** | Vite 6.3 (`vite.config.ts`, `vite.content.config.ts`) | Side Panel/Service Worker ES 번들 + Content Script 단일 IIFE 분리 빌드 |
 | **Test** | Vitest 3.1, `happy-dom` | 만세력·십신·궁합·시뮬레이터·PDF 바이너리 단위 테스트 및 실사이트 HTML 구조 DOM 추출 회귀 테스트 |
 
@@ -172,7 +175,7 @@ flowchart LR
 │       ├── pdfExporter.ts           # 무의존성 2페이지 A4 한글 PDF 1.4 리포트 생성기
 │       ├── styles.css               # 제타 다크 토큰, 3D 플립·쉬머 유틸리티 및 타이포 조판
 │       ├── __tests__/               # PDF 1.4 바이너리 구조 검증 테스트
-│       └── components/              # InteractiveTiltCard, ReactionSimulatorCard, FateCardDeck,
+│       └── components/              # SpotlightCard, ReactionSimulatorCard, FateCardDeck,
 │                                    # FiveElementsPentagon, SajuIcons, CompatibilityTab 등
 ├── worklog/                         # 001~008 기획·실사이트 분석·이터레이션·면접 확장 가이드
 ├── vite.config.ts                   # Side Panel & Service Worker 빌드 설정
@@ -235,7 +238,7 @@ npm run build
 
 ## 구현 시 고려한 점
 
-- **제타 네이티브 다크 톤 & 절제된 인터랙션**: 실제 `zeta-ai.io` CSS에서 확인한 다크 표면(`#151516`, `#1A1A1E`), 시그니처 퍼플(`#6728FF`), 로컬 번들 `PretendardVariable` 폰트를 기본 골격으로 삼고, 핵심 요약 카드에만 마우스 추종 3D 틸트·홀로그램 광택([`InteractiveTiltCard.tsx`](./src/ui/components/InteractiveTiltCard.tsx))과 오행별 상단 오로라 포인트를 더해 몰입감과 가독성을 함께 잡았습니다.
+- **제타 네이티브 다크 톤 & 절제된 인터랙션**: 실제 `zeta-ai.io` CSS에서 확인한 다크 톤과 시그니처 퍼플(`#6728FF`), 로컬 번들 `PretendardVariable` 폰트를 기본 골격으로 삼아 [`styles.css`](./src/ui/styles.css)의 `@theme` 토큰 한 곳에서 관리하고(컴포넌트에는 hex 하드코딩 없음), 버튼이 많은 요약 카드는 기울이지 않고 커서 추종 스포트라이트([`SpotlightCard.tsx`](./src/ui/components/SpotlightCard.tsx))와 오행별 상단 오로라만 두며, 입체 연출은 운명의 패 뒤집기와 점수 카운트업에 집중했습니다.
 - **자연스러운 한국어 문장과 조사 처리**: 캐릭터 이름 받침 유무에 따라 `와/과`, `이/가`, `은/는`, `을/를`, `으로/로`를 자동 결합하는 [`korean.ts`](./src/shared/korean.ts)를 구축해 기계적인 `와(과)` 표기를 제거하고, `word-break: keep-all` 조판으로 읽기 피로를 줄였습니다.
 - **직무 면접 라이브 코딩을 고려한 모듈 분리**: 브라우저 런타임 없이도 사주·궁합·시뮬레이터·지시문 로직을 즉시 수정하고 Vitest로 1초 내 검증할 수 있도록 `src/engine/`을 순수 함수 계층으로 설계했습니다. (확장 시나리오별 수정 위치는 [`worklog/008`](./worklog/008-assignment-overview-and-interview-guide.md) 참고)
 - **실행 안정성**: [`ErrorBoundary.tsx`](./src/ui/components/ErrorBoundary.tsx), 양력 윤년/월별 일수 검증(`isValidSolarDate`), 스토리지 예외 방어, 긴 소개글 길이 제한(`slice`)으로 예외 입력에서도 패널이 중단되지 않게 보호했습니다.
@@ -259,7 +262,7 @@ npm run build
 
 | 항목 | 실행 명령 / 범위 | 결과 |
 | :--- | :--- | :--- |
-| **단위 · DOM · PDF 회귀 테스트** | `npm test` (`sajuEngine.test.ts` 12건 + `zetaExtractor.test.ts` 5건 + `pdfExporter.test.ts` 1건) | 성공 (18/18 통과) |
+| **단위 · DOM · PDF 회귀 테스트** | `npm test` (만세력·궁합 분포·기준 명식 20건·대화 코칭·공용 헬퍼·DOM 추출·PDF 바이너리) | 성공 (123/123 통과) |
 | **타입 체크 & 프로덕션 빌드** | `npm run build` (`tsc --noEmit` + Vite Side Panel/SW + Content Script IIFE) | 성공 (오류 0, `dist/` 생성) |
 | **아이콘 에셋 빌드 동기화** | `public/icons/icon128.png` vs `dist/icons/icon128.png` SHA-256 해시 대조 | 성공 (해시 일치) |
 | **Markdown 상대 링크 무결성** | `README.md` 및 `worklog/*.md` 내 모든 로컬 상대경로 파일 존재 여부 검사 | 성공 (누락 0건) |
@@ -278,3 +281,5 @@ npm run build
 - [`worklog/005-v4-moonlit-archive-and-unified-brand.md`](./worklog/005-v4-moonlit-archive-and-unified-brand.md) — 시네마틱 히어로·3D 틸트, 인터락 링 로고·파비콘 통일, 대화 태도 시뮬레이터, 다중 오픈 운명의 패 기록
 - [`worklog/006-v5-summary-card-system-and-copy-overhaul.md`](./worklog/006-v5-summary-card-system-and-copy-overhaul.md) — 요약 카드 시스템 전 탭 확장, 한국어 조사 자동화·문구 전면 개고 및 수집형 도감 리뉴얼 기록
 - [`worklog/007-v6-refresh-fix-tilt-glow-and-duotone-icons.md`](./worklog/007-v6-refresh-fix-tilt-glow-and-duotone-icons.md) — 탭 동기화 `content.js` 자동 재주입 수정, 인터락 링 로고 복원, 3D 빛 반사 요약 카드 및 듀오톤 아이콘 기록
+- [`worklog/009-v7-design-tokens-bugfix-and-a11y.md`](./worklog/009-v7-design-tokens-bugfix-and-a11y.md) — 디자인 토큰 통일·버그 수정·접근성, 하위 에이전트 평가 반영, 아이콘 교체, 케미 온도 색상·도감 개별 삭제
+- [`worklog/010-engine-internal-logic.md`](./worklog/010-engine-internal-logic.md) — 엔진 내부 로직 해설(만세력·설정 키워드 추정·평궁합 기준 가감점·대사 추천 표·케미 온도·대화 코칭)과 사주 전문가 감수 기록
