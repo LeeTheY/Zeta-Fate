@@ -15,20 +15,18 @@ import type {
   DailyFortuneResult,
   ExtractedCharacter,
   SajuProfile,
-} from '../../shared/types';
-import { ELEMENT_META } from '../../engine/manse';
-import { evaluateCompatibility } from '../../engine/compatibility';
-import { APPROACH_OPTIONS, simulateCharacterReaction } from '../../engine/reactionSimulator';
-import { downloadTalismanCard } from '../cardRenderer';
-import { exportSajuReportPdf } from '../pdfExporter';
-import { useCountUp } from '../hooks';
-import { ElementEmblem } from './SajuIcons';
-import { SpotlightCard } from './SpotlightCard';
+} from '../../../shared/types';
+import { ELEMENT_META } from '../../../engine/manse';
+import { evaluateCompatibility } from '../../../engine/compatibility';
+import { APPROACH_OPTIONS, simulateCharacterReaction } from '../../../engine/reactionSimulator';
+import { useCountUp } from '../../hooks';
+import { ElementEmblem } from '../../components/SajuIcons';
+import { SpotlightCard } from '../../components/SpotlightCard';
 import { FiveElementsPentagon } from './FiveElementsPentagon';
 import { ReactionSimulatorCard } from './ReactionSimulatorCard';
 import { ChatCoachCard } from './ChatCoachCard';
-import { CharacterAvatar, Collapse, CopyButton, Panel, Segmented, SectionTitle } from './ui';
-import { useToast } from './Toast';
+import { CharacterAvatar, Collapse, CopyButton, Panel, Segmented, SectionTitle } from '../../components/ui';
+import { useToast } from '../../components/Toast';
 
 export interface RankedCharacterItem {
   character: ExtractedCharacter;
@@ -82,6 +80,7 @@ export const CompatibilityTab: React.FC<Props> = ({
     rankedList[1]?.character.id ?? rankedList[0]?.character.id ?? ''
   );
   const [showBreakdown, setShowBreakdown] = useState(false);
+  const [showCharDetail, setShowCharDetail] = useState(false);
   const [openQaId, setOpenQaId] = useState<string>('style');
   const [exporting, setExporting] = useState<'pdf' | 'png' | null>(null);
 
@@ -115,19 +114,23 @@ export const CompatibilityTab: React.FC<Props> = ({
   const compatibility =
     activeMode === 'pair' && pairCompatibility ? pairCompatibility : selected.compatibility;
 
-  // 시뮬레이터 4가지 태도 중 호감 변화가 가장 큰 대사를 주 액션으로 올린다
+  // 시뮬레이터·대화 코치도 상단 궁합 본체와 같은 일간 오행(dayMaster.stemElement)을 기준으로 맞춘다
+  const partnerDayElement = partnerSaju.dayMaster.stemElement;
   const bestApproach = useMemo(() => {
     const scored = APPROACH_OPTIONS.map((opt) => ({
       label: opt.label,
-      outcome: simulateCharacterReaction(partnerSaju.dominantElement, partnerChar.name, opt.key),
+      outcome: simulateCharacterReaction(partnerDayElement, partnerChar.name, opt.key),
     }));
     return scored.reduce((best, cur) => (cur.outcome.affinityDelta > best.outcome.affinityDelta ? cur : best));
-  }, [partnerSaju.dominantElement, partnerChar.name]);
+  }, [partnerDayElement, partnerChar.name]);
 
   const displayScore = useCountUp(compatibility.score, `${partnerChar.id}-${activeMode}`);
 
-  // 대상이 바뀌면 점수 근거 패널을 닫아 이전 대상의 근거가 남지 않게 한다
-  useEffect(() => setShowBreakdown(false), [partnerChar.id, activeMode]);
+  // 대상이 바뀌면 점수 근거·캐릭터 상세 패널을 닫아 이전 대상의 근거가 남지 않게 한다
+  useEffect(() => {
+    setShowBreakdown(false);
+    setShowCharDetail(false);
+  }, [partnerChar.id, activeMode]);
 
   const selfMeta = ELEMENT_META[selfSaju.dayMaster.stemElement];
   const partnerMeta = ELEMENT_META[partnerSaju.dayMaster.stemElement];
@@ -139,6 +142,7 @@ export const CompatibilityTab: React.FC<Props> = ({
     await new Promise((r) => requestAnimationFrame(() => r(null)));
     try {
       if (kind === 'pdf') {
+        const { exportSajuReportPdf } = await import('../../pdfExporter');
         await exportSajuReportPdf({
           selfName,
           selfSaju,
@@ -154,6 +158,7 @@ export const CompatibilityTab: React.FC<Props> = ({
           },
         });
       } else {
+        const { downloadTalismanCard } = await import('../../cardRenderer');
         await downloadTalismanCard({
           userName: selfName,
           userSaju: selfSaju,
@@ -235,7 +240,7 @@ export const CompatibilityTab: React.FC<Props> = ({
                 aria-label="첫 번째 캐릭터"
                 value={pairA.character.id}
                 onChange={(e) => setPairAId(e.target.value)}
-                className="field py-2 text-xs font-medium"
+                className="field appearance-none py-2 text-xs font-medium"
               >
                 {rankedList.map((item) => (
                   <option key={item.character.id} value={item.character.id}>
@@ -248,7 +253,7 @@ export const CompatibilityTab: React.FC<Props> = ({
                 aria-label="두 번째 캐릭터"
                 value={pairB.character.id}
                 onChange={(e) => setPairBId(e.target.value)}
-                className="field py-2 text-xs font-medium"
+                className="field appearance-none py-2 text-xs font-medium"
               >
                 {rankedList
                   .filter((item) => item.character.id !== pairA.character.id)
@@ -309,6 +314,38 @@ export const CompatibilityTab: React.FC<Props> = ({
                 생일 입력
               </button>
             )}
+          </div>
+        )}
+
+        {/* 추출된 캐릭터 상세 설정 펼치기 (웹툰·다인 플롯 설정 확인용) */}
+        {partnerChar.description && (
+          <div className="mt-2.5">
+            <button
+              type="button"
+              onClick={() => setShowCharDetail((v) => !v)}
+              aria-expanded={showCharDetail}
+              className="inline-flex items-center gap-1 text-micro font-medium text-fg-3 transition-colors hover:text-fg"
+            >
+              <span>{partnerChar.name} 상세 설정 보기</span>
+              <ChevronDown
+                className={`h-3 w-3 transition-transform duration-300 ${showCharDetail ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+            <Collapse open={showCharDetail}>
+              <div className="mt-2 rounded-xl border border-line bg-well/80 p-3 text-xs leading-relaxed text-fg-2">
+                <p>{partnerChar.description}</p>
+                {(partnerChar.parsedBirth || partnerChar.parsedAge) && (
+                  <p className="mt-1.5 text-micro text-fg-4">
+                    인식된 정보:
+                    {partnerChar.parsedBirth
+                      ? ` 생일 ${partnerChar.parsedBirth.year ? `${partnerChar.parsedBirth.year}.` : ''}${partnerChar.parsedBirth.month}.${partnerChar.parsedBirth.day}`
+                      : ''}
+                    {partnerChar.parsedAge ? ` · 나이 ${partnerChar.parsedAge}세` : ''}
+                  </p>
+                )}
+              </div>
+            </Collapse>
           </div>
         )}
 
@@ -496,20 +533,23 @@ export const CompatibilityTab: React.FC<Props> = ({
         </div>
       </SpotlightCard>
 
-      {/* 2. 대화 반응 시뮬레이터 */}
-      <ReactionSimulatorCard
-        characterName={partnerChar.name}
-        characterElement={partnerSaju.dominantElement}
-      />
+      {/* 2. 대화 반응 시뮬레이터 (사용자 모드에서만 표시) */}
+      {activeMode === 'user' && (
+        <ReactionSimulatorCard
+          characterName={partnerChar.name}
+          characterElement={partnerDayElement}
+        />
+      )}
 
-      {/* 2-1. 실제 대화 코칭 (붙여넣기) */}
-      {/* key 없이 둔다: 캐릭터를 바꿔도 가져온 대화는 그대로 두고, 이름표로 코칭 대상만 바꾼다 */}
-      <ChatCoachCard
-        selfName={selfName}
-        characterName={partnerChar.name}
-        characterElement={partnerSaju.dominantElement}
-        otherNames={coachOtherNames}
-      />
+      {/* 2-1. 실제 대화 코칭 (사용자 모드에서만 표시 — 캐릭터끼리 비교에서는 사용자 대화가 아님) */}
+      {activeMode === 'user' && (
+        <ChatCoachCard
+          selfName={userName}
+          characterName={partnerChar.name}
+          characterElement={partnerDayElement}
+          otherNames={coachOtherNames}
+        />
+      )}
 
       {/* 3. 오행 기운 비교 */}
       <Panel>

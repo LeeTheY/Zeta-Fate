@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Compass, HeartHandshake, MousePointerClick, RefreshCw, Sparkles, UserRound } from 'lucide-react';
+import { BookOpen, Compass, HeartHandshake, RefreshCw } from 'lucide-react';
 import type {
   CharacterBirthOverride,
   HistoryEntry,
@@ -23,14 +23,15 @@ import { DEMO_PLOTS } from '../shared/demoPlots';
 import { DEFAULT_SELF_NAME } from '../shared/birthValidation';
 import { buildHistoryEntry, computeTieAwareRanks, nextSelectedCharId } from '../shared/history';
 import { josa } from '../shared/korean';
-import { calculateSajuFromBirth } from '../engine/manse';
+import { calculateSajuFromBirth, seoulDate } from '../engine/manse';
 import { buildCharacterSaju } from '../engine/traitMapper';
 import { evaluateCompatibility } from '../engine/compatibility';
 import { generateDailyFortune } from '../engine/promptGenerator';
-import { UserBirthSetup } from './components/UserBirthSetup';
-import { CompatibilityTab, type RankedCharacterItem } from './components/CompatibilityTab';
-import { DailyFortuneTab } from './components/DailyFortuneTab';
-import { MySajuHistoryTab } from './components/MySajuHistoryTab';
+import { UserBirthSetup } from './features/onboarding/UserBirthSetup';
+import { BootSkeleton, EmptyState } from './features/onboarding/EmptyState';
+import { CompatibilityTab, type RankedCharacterItem } from './features/compatibility/CompatibilityTab';
+import { DailyFortuneTab } from './features/daily/DailyFortuneTab';
+import { MySajuHistoryTab } from './features/my-saju/MySajuHistoryTab';
 import { NoticeFooter } from './components/NoticeFooter';
 import { ZetaSajuLogo } from './components/SajuIcons';
 import { Segmented } from './components/ui';
@@ -89,6 +90,8 @@ export const SidePanelApp: React.FC = () => {
           if (manual) {
             if (res.status === 'synced') {
               toast(`‘${nextCtx.title}’ 캐릭터를 불러왔어요`, 'success');
+            } else if (res.status === 'room_uncached') {
+              toast(`‘${res.roomTitle || '이 채팅방'}’의 상세 프로필을 먼저 한 번 열어 주세요`, 'error');
             } else if (res.status === 'zeta_home') {
               toast('지금은 제타 홈 화면이라 최근 캐릭터를 유지했어요');
             } else {
@@ -166,6 +169,8 @@ export const SidePanelApp: React.FC = () => {
       month: userInput.month,
       day: userInput.day,
       hour: userInput.hour,
+      minute: userInput.minute ?? 0,
+      solarTimeCorrection: userInput.solarTimeCorrection,
       source: 'user_birth',
     });
   }, [userInput]);
@@ -216,14 +221,30 @@ export const SidePanelApp: React.FC = () => {
     upsertHistoryEntry(entry).then(setHistory);
   }, [selectedItem, context, userSaju]);
 
+  // 한국 시간(KST) 자정이 지나면 오늘의 운세·일진이 자동으로 갱신되도록 날짜 키를 추적한다
+  const formatSeoulDateKey = () => {
+    const { year, month, day } = seoulDate();
+    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  };
+  const [todayKey, setTodayKey] = useState(formatSeoulDateKey);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const nextKey = formatSeoulDateKey();
+      setTodayKey((prev) => (prev === nextKey ? prev : nextKey));
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const dailyFortune = useMemo(() => {
     if (!userSaju || !selectedItem) return null;
+    void todayKey;
     return generateDailyFortune({
       user: userSaju,
       character: selectedItem.saju,
       characterName: selectedItem.character.name,
     });
-  }, [userSaju, selectedItem]);
+  }, [userSaju, selectedItem, todayKey]);
 
   // 궁합 카드의 "생일 입력" 안내에서 넘어오면 운세 탭의 생일 입력칸을 펼친 채로 연다
   const [birthFormRequested, setBirthFormRequested] = useState(false);
@@ -478,110 +499,3 @@ export const SidePanelApp: React.FC = () => {
     </div>
   );
 };
-
-const BootSkeleton: React.FC = () => (
-  <div className="space-y-4" aria-busy="true" aria-label="불러오는 중">
-    {[176, 120].map((h) => (
-      <div key={h} className="animate-pulse rounded-2xl border border-line bg-surface p-4" style={{ height: h }}>
-        <div className="h-3 w-24 rounded-full bg-surface-2" />
-        <div className="mt-3 h-5 w-40 rounded-full bg-surface-2" />
-        <div className="mt-4 h-12 rounded-xl bg-well" />
-      </div>
-    ))}
-  </div>
-);
-
-const STEPS = [
-  { icon: UserRound, title: '내 생일 저장', desc: '처음 한 번이면 충분해요', done: true },
-  { icon: MousePointerClick, title: '제타 캐릭터 열기', desc: 'zeta-ai.io 상세 페이지나 채팅방', done: false },
-  { icon: RefreshCw, title: '동기화 누르기', desc: '탭을 옮기면 자동으로도 읽어요', done: false },
-];
-
-const EmptyState: React.FC<{ onPickDemo: (d: ZetaPlotContext) => void; onSync: () => void }> = ({
-  onPickDemo,
-  onSync,
-}) => (
-  <div className="space-y-4">
-    <section className="rounded-2xl border border-line bg-surface p-5" aria-labelledby="empty-title">
-      <div className="flex items-center gap-3">
-        <ZetaSajuLogo className="h-11 w-11 shrink-0" />
-        <div>
-          <h2 id="empty-title" className="text-title font-bold text-fg">
-            어떤 캐릭터와의 인연을 볼까요?
-          </h2>
-          <p className="text-xs text-fg-3">제타 캐릭터 페이지를 열면 자동으로 이어져요.</p>
-        </div>
-      </div>
-
-      <ol className="mt-4 space-y-2">
-        {STEPS.map(({ icon: Icon, title, desc, done }, idx) => (
-          <li key={title} className="flex items-center gap-3 rounded-xl bg-well px-3 py-2.5">
-            <span
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                done ? 'bg-success/15 text-success' : 'bg-surface-2 text-primary-soft'
-              }`}
-            >
-              {done ? <Icon className="h-3.5 w-3.5" aria-hidden="true" /> : idx + 1}
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-fg">
-                {title}
-                {done && <span className="ml-1.5 text-micro font-medium text-success">완료</span>}
-              </p>
-              <p className="text-micro text-fg-3">{desc}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        <a
-          href="https://zeta-ai.io/ko"
-          target="_blank"
-          rel="noreferrer"
-          className="flex items-center justify-center rounded-lg bg-primary py-2.5 text-xs font-semibold text-white transition-colors hover:bg-primary-hover"
-        >
-          제타 열기
-        </a>
-        <button
-          type="button"
-          onClick={onSync}
-          className="flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface-2 py-2.5 text-xs font-semibold text-fg transition-colors hover:bg-surface-3"
-        >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          지금 동기화
-        </button>
-      </div>
-    </section>
-
-    <section className="rounded-2xl border border-line bg-surface p-4" aria-labelledby="demo-title">
-      <h3 id="demo-title" className="mb-3 flex items-center gap-1.5 text-body font-bold text-fg">
-        <Sparkles className="h-4 w-4 text-champagne" aria-hidden="true" />
-        예시 캐릭터로 먼저 체험하기
-      </h3>
-      <div className="space-y-2">
-        {DEMO_PLOTS.map((demo) => (
-          <button
-            key={demo.plotId}
-            type="button"
-            onClick={() => onPickDemo(demo)}
-            className="group w-full rounded-xl border border-line bg-well p-3 text-left transition-colors hover:border-primary/50 hover:bg-surface-2"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-fg">{demo.title}</span>
-              <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-micro font-medium text-primary-soft group-hover:bg-surface-3">
-                {demo.characters.length > 1
-                  ? `${demo.characters.length}명 다인 플롯`
-                  : demo.characters[0].parsedBirth
-                  ? '생일 기재'
-                  : '설정으로 추정'}
-              </span>
-            </div>
-            <p className="mt-1 line-clamp-1 text-xs text-fg-3">{demo.summary}</p>
-          </button>
-        ))}
-      </div>
-      <p className="mt-3 text-micro text-fg-4">예시 체험 결과는 인연 도감에 저장되지 않아요.</p>
-    </section>
-  </div>
-);

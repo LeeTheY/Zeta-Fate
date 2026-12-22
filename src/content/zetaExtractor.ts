@@ -57,10 +57,13 @@ export function extractPlotTitleFromDoc(doc: Document): string {
  */
 export function extractIntroSummaryFromDoc(doc: Document): string {
   const headings = Array.from(doc.querySelectorAll('h3'));
-  const introH3 = headings.find((h) => cleanText(h.textContent) === '소개');
+  const introH3 = headings.find((h) => {
+    const t = cleanText(h.textContent);
+    return t === '소개' || t.toLowerCase() === 'intro';
+  });
   const introBody = introH3?.nextElementSibling;
   if (introBody && cleanText(introBody.textContent)) {
-    return cleanText(introBody.textContent).slice(0, 600);
+    return cleanText(introBody.textContent).slice(0, 1800);
   }
   const plotBasicDesc = doc.querySelector('[data-sentry-component="PlotBasic"] p');
   if (plotBasicDesc && cleanText(plotBasicDesc.textContent)) {
@@ -71,9 +74,76 @@ export function extractIntroSummaryFromDoc(doc: Document): string {
 }
 
 /**
- * 실제 zeta-ai.io 실측 구조 기반 다인/단일 캐릭터 카드 추출
- * 1순위: [data-sentry-component="PlotCharacter"], [data-sentry-component="PlotCharacterAbout"]
- * 2순위: <h3>캐릭터</h3> 직계 부모 안의 카드(.heading2 포함 div)
+ * 카드 내부에서 이름 요소를 제외한 모든 상세 텍스트(태그·배지·여러 문단·목록)를 누락 없이 추출한다.
+ */
+function extractCardDetailText(card: Element, nameEl: Element | null): string {
+  const clone = card.cloneNode(true) as Element;
+  // 이름 요소와 동일한 텍스트를 가진 첫 매칭 노드를 제거해 이름 중복을 피한다
+  const rawName = cleanText(nameEl?.textContent);
+  if (rawName) {
+    const candidates = clone.querySelectorAll('.heading2, h2, h3, h4, strong, [class*="heading"]');
+    for (const el of Array.from(candidates)) {
+      if (cleanText(el.textContent) === rawName) {
+        el.remove();
+        break;
+      }
+    }
+  }
+  clone.querySelectorAll('button, svg, script, style').forEach((el) => el.remove());
+  clone.querySelectorAll('br').forEach((b) => b.replaceWith(' '));
+  clone.querySelectorAll('p, div, li, span').forEach((el) => {
+    if (el.children.length === 0 && cleanText(el.textContent)) {
+      el.append(' ');
+    }
+  });
+  return cleanText(clone.textContent).slice(0, 1800);
+}
+
+/**
+ * 웹툰·장편 플롯처럼 별도 캐릭터 카드 없이 '소개' 본문에 등장인물 목록이 정리된 경우 인물을 분리 추출한다.
+ * 예: "1. 김독자 (28세, 2월 15일생) - ...", "- 유중혁: 28세 / 8월 3일생 / 냉철한 회귀자"
+ */
+function extractCharactersFromIntroFallback(
+  summary: string,
+  plotId: string,
+  fallbackImg?: string
+): ExtractedCharacter[] {
+  if (!summary || summary.length < 20) return [];
+  const characters: ExtractedCharacter[] = [];
+  const seen = new Set<string>();
+  const pattern =
+    /(?:^|\s+(?=\d+\.)|[\n•·]|\d+\.\s*|-\s*)(?:\d+\.\s*)?(?:\[)?([가-힣A-Za-z0-9]{2,12})(?:\])?\s*(?:\(([^)]{2,40})\))?\s*[:\-–—]\s*([^\n]{8,260}?)(?=\s+(?:\d+\.\s*|[-•·]\s*)|$)/g;
+
+  for (const m of summary.matchAll(pattern)) {
+    const rawName = cleanText(m[1]);
+    const meta = cleanText(m[2]);
+    const body = cleanText(m[3]);
+    if (!rawName || seen.has(rawName)) continue;
+    // 일반 라벨("세계관:", "줄거리:", "배경:", "소개:", "나이:", "생일:")은 캐릭터로 오인하지 않는다
+    if (/^(세계관|줄거리|배경|소개|시놉시스|장르|키워드|나이|생일|성별|외모|성격|특징|관계|주의|공지)$/i.test(rawName)) {
+      continue;
+    }
+    const desc = meta ? `${meta} / ${body}` : body;
+    const combined = `${rawName} ${desc}`;
+    seen.add(rawName);
+    characters.push({
+      id: `${plotId}-intro-char-${characters.length}`,
+      name: rawName.slice(0, 32),
+      description: desc.slice(0, 1200),
+      imageUrl: fallbackImg,
+      parsedBirth: parseBirthFromText(combined),
+      parsedAge: parseAgeFromText(combined),
+    });
+    if (characters.length >= 12) break;
+  }
+
+  return characters.length >= 2 ? characters : [];
+}
+
+/**
+ * 실제 zeta-ai.io 실측 구조 기반 다인/단일/웹툰 캐릭터 카드 추출
+ * 1순위: [data-sentry-component="PlotCharacter"], [data-sentry-component="PlotCharacterAbout"], [data-sentry-component*="Character"]
+ * 2순위: <h3>캐릭터|등장인물|주요 인물</h3> 직계 부모 안의 카드
  */
 export function extractCharactersFromDoc(
   doc: Document,
@@ -89,26 +159,33 @@ export function extractCharactersFromDoc(
     )
   );
 
-  // Fallback: data-sentry 속성이 제거된 빌드 대비 시맨틱/클래스 기반 탐색
+  // Fallback: data-sentry 속성이 제거되거나 웹툰 전용 컴포넌트명이 쓰인 빌드 대비
   if (cards.length === 0) {
-    const charHeading = Array.from(doc.querySelectorAll('h3')).find(
-      (h) => cleanText(h.textContent) === '캐릭터' || cleanText(h.textContent) === '등장인물'
-    );
+    const charHeading = Array.from(doc.querySelectorAll('h3')).find((h) => {
+      const t = cleanText(h.textContent);
+      return t === '캐릭터' || t === '등장인물' || t === '주요 인물';
+    });
     const directSection = charHeading?.parentElement;
     if (directSection) {
       cards = Array.from(directSection.children).filter(
-        (el) => el !== charHeading && Boolean(el.querySelector('.heading2'))
+        (el) =>
+          el !== charHeading &&
+          Boolean(el.querySelector('.heading2, h2, h4, [class*="heading"], strong'))
       );
     }
   }
 
   for (const card of cards) {
-    const nameEl = card.querySelector('.heading2');
+    const nameEl =
+      card.querySelector('.heading2') ??
+      card.querySelector('h2, h4, [class*="heading"], strong');
     const rawName = cleanText(nameEl?.textContent);
-    if (!rawName || seenNames.has(rawName)) continue;
+    if (!rawName || rawName.length > 36 || seenNames.has(rawName)) continue;
 
-    const descEl = nameEl?.nextElementSibling;
-    const desc = cleanText(descEl?.textContent).slice(0, 800);
+    // 기존 nextElementSibling 한 개만 읽으면 중첩 헤더·여러 문단·태그가 잘리므로 카드 전체 상세 텍스트를 추출
+    const siblingDesc = cleanText(nameEl?.nextElementSibling?.textContent);
+    const fullDesc = extractCardDetailText(card, nameEl);
+    const desc = (fullDesc.length >= siblingDesc.length ? fullDesc : siblingDesc).slice(0, 1800);
     const firstImg = card.querySelector<HTMLImageElement>('img');
     const imageUrl = firstImg?.currentSrc || firstImg?.getAttribute('src') || fallbackImg;
 
@@ -157,7 +234,11 @@ export function extractZetaContextFromDoc(doc: Document, href: string, pathname:
     let characters = extractCharactersFromDoc(doc, id, coverImage);
 
     if (characters.length === 0) {
-      const fallbackText = summary || cleanText(doc.body?.textContent).slice(0, 900);
+      characters = extractCharactersFromIntroFallback(summary, id, coverImage);
+    }
+
+    if (characters.length === 0) {
+      const fallbackText = summary || cleanText(doc.body?.textContent).slice(0, 1200);
       characters = [
         {
           id: `${id}-main`,
@@ -199,6 +280,10 @@ export function extractCurrentZetaPage(): ZetaPlotContext {
 
 // 브라우저 확장 content script 환경에서만 리스너 등록 (Vitest 테스트 환경 보호)
 if (typeof window !== 'undefined' && typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+  const win = window as Window & { __zetaFateCleanup?: () => void };
+  // 라이브 재주입 시 이전 인스턴스의 타이머·리스너를 정리해 중복 실행을 막는다
+  win.__zetaFateCleanup?.();
+
   const sendContextToExtension = (): void => {
     try {
       const ctx = extractCurrentZetaPage();
@@ -220,26 +305,46 @@ if (typeof window !== 'undefined' && typeof chrome !== 'undefined' && chrome.run
     ];
   };
 
-  scheduleExtraction();
-
-  window.addEventListener('popstate', () => {
+  const handlePopState = (): void => {
     lastUrl = window.location.href;
     scheduleExtraction();
-  });
+  };
 
-  window.setInterval(() => {
-    if (window.location.href !== lastUrl) {
-      lastUrl = window.location.href;
-      scheduleExtraction();
-    }
-  }, 900);
-
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  const handleMessage = (
+    message: { type?: string },
+    _sender: chrome.runtime.MessageSender,
+    sendResponse: (response?: unknown) => void
+  ): boolean => {
     if (message?.type === 'REQUEST_ZETA_CONTEXT') {
       const ctx = extractCurrentZetaPage();
       sendResponse({ ok: true, payload: ctx });
       return true;
     }
     return false;
-  });
+  };
+
+  scheduleExtraction();
+  window.addEventListener('popstate', handlePopState);
+
+  const pollId = window.setInterval(() => {
+    if (document.hidden) return;
+    if (window.location.href !== lastUrl) {
+      lastUrl = window.location.href;
+      scheduleExtraction();
+    }
+  }, 900);
+
+  chrome.runtime.onMessage.addListener(handleMessage);
+
+  win.__zetaFateCleanup = () => {
+    timers.forEach((t) => window.clearTimeout(t));
+    timers = [];
+    window.clearInterval(pollId);
+    window.removeEventListener('popstate', handlePopState);
+    try {
+      chrome.runtime.onMessage.removeListener(handleMessage);
+    } catch {
+      // 확장 컨텍스트가 이미 무효화된 경우 무시
+    }
+  };
 }

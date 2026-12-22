@@ -46,13 +46,19 @@ export function readChatInFrame(): FrameChatResult {
       parseFloat(cs.borderBottomRightRadius) || 0
     );
 
+  const SKIP_TAGS = new Set([
+    'SCRIPT', 'STYLE', 'NOSCRIPT', 'SVG', 'PATH', 'IMG', 'BR', 'HR', 'LINK', 'META', 'IFRAME',
+  ]);
+
   // 1) 대화가 스크롤되는 가장 큰 영역을 기준 틀로 삼는다
   const all = Array.from(doc.body.querySelectorAll<HTMLElement>('*'));
   let root: HTMLElement = doc.body;
   let bestArea = 0;
   for (const el of all) {
+    if (SKIP_TAGS.has(el.tagName)) continue;
+    if (el.scrollHeight <= el.clientHeight + 40) continue;
     const cs = win.getComputedStyle(el);
-    if (/(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 40) {
+    if (/(auto|scroll)/.test(cs.overflowY)) {
       const area = el.clientWidth * el.clientHeight;
       if (area > bestArea) {
         bestArea = area;
@@ -65,7 +71,9 @@ export function readChatInFrame(): FrameChatResult {
 
   // 2) 말풍선 후보
   const NOISE = /^(오전|오후)?\s*\d{1,2}:\d{2}$/;
-  const candidates = Array.from(root.querySelectorAll<HTMLElement>('*')).filter((el) => {
+  const rootEls = Array.from(root.querySelectorAll<HTMLElement>('*'));
+  const candidates = rootEls.filter((el) => {
+    if (SKIP_TAGS.has(el.tagName)) return false;
     if (el.closest('textarea, input, button, select, form, [contenteditable="true"], [role="textbox"]')) return false;
     if (el.querySelector('textarea, input, [contenteditable="true"]')) return false;
     const text = (el.textContent || '').trim();
@@ -77,9 +85,29 @@ export function readChatInFrame(): FrameChatResult {
     if (r.width < 24 || r.height < 14 || r.width > rootWidth * 0.97) return false;
     return true;
   });
-  const containsCount = (el: HTMLElement) => candidates.filter((o) => o !== el && el.contains(o)).length;
-  const notList = candidates.filter((el) => containsCount(el) < 2);
-  const bubbles = notList.filter((el) => !notList.some((o) => o !== el && o.contains(el)));
+  // 부모 체인 순회로 O(N * depth)에 목록 틀·중첩 후보를 걸러낸다 (기존 O(N^2) contains 제거)
+  const candidateSet = new Set(candidates);
+  const childCandidateCount = new Map<HTMLElement, number>();
+  for (const el of candidates) {
+    let p = el.parentElement;
+    while (p && p !== root) {
+      if (candidateSet.has(p)) {
+        childCandidateCount.set(p, (childCandidateCount.get(p) ?? 0) + 1);
+      }
+      p = p.parentElement;
+    }
+  }
+  const notList = candidates.filter((el) => (childCandidateCount.get(el) ?? 0) < 2);
+  const notListSet = new Set(notList);
+  const bubbles = notList.filter((el) => {
+    let p = el.parentElement;
+    while (p && p !== root) {
+      if (notListSet.has(p)) return false;
+      p = p.parentElement;
+    }
+    return true;
+  });
+  const bubbleSet = new Set(bubbles);
 
   // 3) 글자 추출: 기울임(지문)은 *…*, 줄바꿈은 살린다
   const textOf = (el: HTMLElement): string => {
@@ -89,17 +117,18 @@ export function readChatInFrame(): FrameChatResult {
     );
     const clone = el.cloneNode(true) as HTMLElement;
     const copies = Array.from(clone.querySelectorAll<HTMLElement>('*'));
-    // 바깥 기울임만 감싼다 (기울임 안의 기울임은 건너뜀)
+    // 먼저 <br>을 줄바꿈으로 복원한 뒤 바깥 기울임만 *…*로 감싼다 (기울임 안 줄바꿈 보존)
+    clone.querySelectorAll('br').forEach((b) => b.replaceWith('\n'));
+    const origIdx = new Map<HTMLElement, number>();
+    originals.forEach((o, idx) => origIdx.set(o, idx));
     copies.forEach((c, i) => {
       if (!italic[i]) return;
-      const parentItalic = originals[i].parentElement && originals[i].parentElement !== el
-        ? italic[originals.indexOf(originals[i].parentElement as HTMLElement)]
-        : false;
-      if (parentItalic) return;
+      const parent = originals[i].parentElement;
+      const pIdx = parent && parent !== el ? origIdx.get(parent as HTMLElement) : undefined;
+      if (pIdx !== undefined && italic[pIdx]) return;
       const t = (c.textContent || '').trim();
       if (t) c.textContent = `*${t}*`;
     });
-    clone.querySelectorAll('br').forEach((b) => b.replaceWith('\n'));
     clone.querySelectorAll('p, div, li').forEach((b) => b.append('\n'));
     return (clone.textContent || '')
       .replace(/[ \t]+/g, ' ')
@@ -108,8 +137,16 @@ export function readChatInFrame(): FrameChatResult {
   };
 
   // 4) 이름표 후보: 말풍선 밖의 짧은 글자 조각 (자식 요소 없는 글자, 16자 이하)
-  const labels = Array.from(root.querySelectorAll<HTMLElement>('*'))
-    .filter((el) => el.children.length === 0 && !bubbles.some((b) => b.contains(el)))
+  const insideBubble = (el: HTMLElement): boolean => {
+    let cur: HTMLElement | null = el;
+    while (cur && cur !== root) {
+      if (bubbleSet.has(cur)) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  };
+  const labels = rootEls
+    .filter((el) => !SKIP_TAGS.has(el.tagName) && el.children.length === 0 && !insideBubble(el))
     .map((el) => ({ text: (el.textContent || '').trim(), r: el.getBoundingClientRect() }))
     .filter((l) => l.text && l.text.length <= 16 && !NOISE.test(l.text) && l.r.height > 0);
   const labelAbove = (r: DOMRect): string | undefined => {

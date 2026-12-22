@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
 
 type ToastTone = 'info' | 'success' | 'error';
@@ -32,6 +32,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [toast, setToast] = useState<ToastState | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const seq = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const show = useCallback((message: string, tone: ToastTone = 'info') => {
     seq.current += 1;

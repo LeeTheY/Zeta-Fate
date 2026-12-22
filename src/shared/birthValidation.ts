@@ -1,4 +1,4 @@
-import { isValidSolarDate } from '../engine/manse';
+import { isValidSolarDate, seoulDate } from '../engine/manse';
 
 export const MIN_BIRTH_YEAR = 1920;
 /** 닉네임을 비웠을 때 쓰는 이름 — 제타에서 플롯을 이끄는 쪽이라 '주인공' */
@@ -7,6 +7,17 @@ export const DEFAULT_SELF_NAME = '주인공';
 export const ENGINE_MIN_YEAR = 1900;
 /** 만세력 엔진이 다루는 마지막 날 (캐릭터 설정상 미래 생일 허용용) */
 export const ENGINE_MAX_DATE = new Date(2100, 11, 31);
+
+/**
+ * 실시간 한국 날짜(KST) 기준 만 19세(성년)가 되는 해의 오늘 날짜를 반환한다.
+ * 윤일(2월 29일)에는 19년 전 평년의 마지막 날(2월 28일)로 보정한다.
+ */
+export function getDefaultAdultBirth(now: Date = new Date()): { year: number; month: number; day: number } {
+  const { year, month, day } = seoulDate(now);
+  const adultYear = Math.max(MIN_BIRTH_YEAR, year - 19);
+  const maxDay = new Date(Date.UTC(adultYear, month, 0)).getUTCDate();
+  return { year: adultYear, month, day: Math.min(day, maxDay) };
+}
 
 export type BirthValidationResult =
   | { ok: true; year: number; month: number; day: number }

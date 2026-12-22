@@ -41,15 +41,15 @@
 | 문제 / 한계 | 기획적 해법 | 구현 위치 |
 | :--- | :--- | :--- |
 | 창작 캐릭터에 생년월일이 없는 경우가 많음 | **3단계 사주 산출 Fallback**: `① 유저 직접 보정` > `② 소개글 생일·나이 정규식 파싱` > `③ 성격·세계관 키워드(예: 냉혈·집착·다정·마법) 기반 오행 추론 + 캐릭터 고유 ID 결정적 시드` (출처 배지 투명 공개) | [`src/engine/traitMapper.ts`](../src/engine/traitMapper.ts) |
-| 사주 용어(상관·편관·상극 등)가 어렵고 읽고 끝남 | **`쉬운 풀이 / 명리 한자` 토글** 제공 + **대화 태도 시뮬레이터**(다정·직진·밀당·속마음 4종 선택 시 예상 호감·텐션 변화 및 속마음 미리보기) | [`src/engine/reactionSimulator.ts`](../src/engine/reactionSimulator.ts), [`src/ui/components/CompatibilityTab.tsx`](../src/ui/components/CompatibilityTab.tsx) |
-| 매일 같은 결과만 나오면 재방문 동기가 약함 | **일진(오늘의 60갑자) 연동 케미 온도(°)** + 톤별 3개 장면 셔플(`상황 지시문만` / `대사까지 복사`) + **다중 오픈 상태가 유지되는 3D 운명의 패 3장** | [`src/engine/promptGenerator.ts`](../src/engine/promptGenerator.ts), [`src/ui/components/DailyFortuneTab.tsx`](../src/ui/components/DailyFortuneTab.tsx) |
+| 사주 용어(상관·편관·상극 등)가 어렵고 읽고 끝남 | **`쉬운 풀이 / 명리 한자` 토글** 제공 + **대화 태도 시뮬레이터**(다정·직진·밀당·속마음 4종 선택 시 예상 호감·텐션 변화 및 속마음 미리보기) | [`src/engine/reactionSimulator.ts`](../src/engine/reactionSimulator.ts), [`src/ui/features/compatibility/CompatibilityTab.tsx`](../src/ui/features/compatibility/CompatibilityTab.tsx) |
+| 매일 같은 결과만 나오면 재방문 동기가 약함 | **일진(오늘의 60갑자) 연동 케미 온도(°)** + 톤별 3개 장면 셔플(`상황 지시문만` / `대사까지 복사`) + **다중 오픈 상태가 유지되는 3D 운명의 패 3장** | [`src/engine/promptGenerator.ts`](../src/engine/promptGenerator.ts), [`src/ui/features/daily/DailyFortuneTab.tsx`](../src/ui/features/daily/DailyFortuneTab.tsx) |
 | 오버레이 UI는 제타 채팅 화면을 가림 | PC 웹 `zeta-ai.io`가 중앙 모바일 폭 컬럼이고 좌우 여백이 넓다는 실측에 맞춰 **Chrome `sidePanel` API** 채택 + 방문 캐릭터 자동 수집 **인연 도감** 및 **PDF/PNG 저장** 제공 | [`public/manifest.json`](../public/manifest.json), [`src/ui/pdfExporter.ts`](../src/ui/pdfExporter.ts), [`src/ui/cardRenderer.ts`](../src/ui/cardRenderer.ts) |
 
 ---
 
-## 3. AI와 함께 만든 과정 (Iterative Process: v1 → v6)
+## 3. AI와 함께 만든 과정 (Iterative Process: v1 → v8+)
 
-화려한 결과물을 한 번에 찍어내는 대신, **가설 수립 → 실제 사이트 역분석 → 프로토타입 검증 → 사용자 피드백 기반 비주얼·카피·버그 개선**을 7단계(`Worklog 001`~`007`)로 반복하며 완성도를 높였습니다.
+화려한 결과물을 한 번에 찍어내는 대신, **가설 수립 → 실제 사이트 역분석 → 프로토타입 검증 → 사주 전문가 감수·코드 리뷰 기반 개선**을 `Worklog 001`~`010`으로 반복하며 완성도를 높였습니다.
 
 ### 단계별 진화 요약
 
@@ -71,7 +71,9 @@
    - `PretendardVariable.woff2` 로컬 번들링 및 `word-break: keep-all`, `text-wrap: balance/pretty`로 한국어 줄바꿈 가독성을 잡았습니다.
 6. **실사용 동기화 버그 해결 및 인터랙티브 감성 완성 ([`007`](./007-v6-refresh-fix-tilt-glow-and-duotone-icons.md))**
    - 확장 프로그램을 리로드한 뒤 기존에 열려 있던 제타 탭에서 `동기화` 버튼을 누르면 `Receiving end does not exist`로 무반응이 되던 문제를 진단해, `scripting` 권한과 `chrome.scripting.executeScript` 기반 **라이브 `content.js` 자동 재주입** 및 `tabs.onActivated` 자동 동기화로 근본 해결했습니다.
-   - 사용자 피드백에 맞춰 **샴페인 골드 × 제타 퍼플 인터락 링 로고**를 전 영역(툴바·파비콘·헤더·PNG 카드)에 복원하고, 요약 카드의 **마우스 추종 3D 틸트 + 상하좌우 홀로그램 스포트라이트 광택(`InteractiveTiltCard.tsx`)**과 **2레이어 듀오톤 글래스 아이콘(`SajuIcons.tsx`)**으로 제타 다크 테마와 어울리는 완성도를 확보했습니다.
+   - 사용자 피드백에 맞춰 **샴페인 골드 × 제타 퍼플 인터락 링 로고**를 전 영역(툴바·파비콘·헤더·PNG 카드)에 복원하고, 요약 카드의 **마우스 추종 3D 틸트 + 상하좌우 스포트라이트 광택(`SpotlightCard.tsx`)**과 **공용 아이콘 패스(`iconArt.ts` · `SajuIcons.tsx`)**로 제타 다크 테마와 어울리는 완성도를 확보했습니다.
+7. **만세력 정밀화 · 대화 코칭 · 기기 간 동기화 ([`009`](./009-v7-design-tokens-bugfix-and-a11y.md) ~ [`010`](./010-engine-internal-logic.md))**
+   - 1899~2101년 분 단위 절입 시각표(`solarTerms.generated.ts`), 서머타임·UTC+8:30 보정, 평궁합 50점 재보정, `chrome.storage.sync` 항목별 분산 동기화, 규칙 기반 대화 코칭(`chatCoach.ts` · `coachLines.ts` · `chatFrameReader.ts`) 및 KST 자정 일운 자동 갱신을 추가했습니다.
 
 ---
 
@@ -79,41 +81,44 @@
 
 직무 면접에서 제출 코드를 함께 리뷰하고 즉석에서 기능을 추가·수정할 수 있도록, **브라우저 API 의존 계층(`content/`, `background/`)**, **순수 도메인 계산 엔진(`engine/`)**, **상태·스토리지(`shared/`)**, **프레젠테이션(`ui/`)**을 엄격히 분리해 두었습니다.
 
-### 4-1. 계층별 단일 책임 지도
+### 4-1. 계층별 단일 책임 지도 (현행 코드 기준)
 
-- `src/content/zetaExtractor.ts`: 순수 DOM → `ZetaPlotContext` 변환기 (`extractZetaPlotContext(doc, url)`가 `Document`를 인자로 받도록 분리되어 브라우저 없이 `happy-dom`에서 즉시 테스트 가능)
-- `src/background/serviceWorker.ts`: 탭 메시지 중계, 플롯 캐시 병합(`room` ↔ `plot`), 끊긴 탭 `content.js` 자동 재주입(`extractFromTabWithAutoInject`)
-- `src/engine/manse.ts`: 양력 생년월일(시) → 60갑자 4주 8자, 오행 분포, 십신 10종 계산 (외부 의존성 0)
-- `src/engine/traitMapper.ts`: 생일/나이 정규식 파서 + 성격 키워드 사전(`ELEMENT_KEYWORDS`) 기반 3단계 캐릭터 사주 생성
-- `src/engine/compatibility.ts`: 두 `SajuProfile` 간 총점, `scoreBreakdown`, 4대 세부 점수, 십신 상호 해석, Q&A 4종, 삼각관계 지시문 계산
-- `src/engine/reactionSimulator.ts`: 5행 × 4가지 대화 태도(`affection`, `bold`, `pushpull`, `secret`) 반응·호감도·추천 대사 시뮬레이션
-- `src/engine/promptGenerator.ts`: 오늘 일진 계산 + 케미 온도(`conditionTemp`) + 톤별 3개 롤플레잉 장면(`scenes`) + 운명의 패 3장 생성
-- `src/shared/korean.ts`: 한글 종성(받침) 판별 및 조사(`은/는`, `이/가`, `을/를`, `와/과`, `으로/로`) 자동 결합
+- `src/content/zetaExtractor.ts`: 순수 DOM → `ZetaPlotContext` 변환기 (`extractZetaContextFromDoc(doc, href, pathname)`가 `Document`를 인자로 받아 `happy-dom`에서 즉시 테스트 가능, 재주입 cleanup 포함)
+- `src/content/chatFrameReader.ts`: `frame.pingpong.ai` iframe 내 말풍선 모양 휴리스틱 대화 추출기 (`readChatInFrame()`)
+- `src/background/serviceWorker.ts` · `src/background/tabHelpers.ts`: 탭 메시지 중계, 호스트 검증(`isZetaUrl`), 채팅방 캐시 매칭(`matchCachedPlotByTitle`), 끊긴 탭 `content.js` 라이브 재주입
+- `src/engine/manse.ts` · `src/engine/solarTerms.generated.ts`: 1899~2101년 분 단위 절입 시각표 기반 60갑자 4주 8자, 서머타임 보정, 오행 분포, 십신 10종 계산
+- `src/engine/traitMapper.ts`: 생일/나이 정규식 파서 + 성격 키워드 사전(`TRAIT_KEYWORDS`) 기반 3단계 캐릭터 사주 생성
+- `src/engine/compatibility.ts`: 평궁합 50점 기준 총점, `scoreBreakdown`, 4대 세부 점수, 십신 상호 해석, Q&A 4종, 삼각관계 지시문 계산
+- `src/engine/dailyLuck.ts` · `src/engine/promptGenerator.ts`: 오늘 일진 기반 일운(`computeDailyLuck`) + 케미 온도 + 톤별 3장면 셔플 + 운명의 패 3장 (`generateDailyFortune({ user, character, characterName, date? })`)
+- `src/engine/reactionSimulator.ts`: 5행 × 4가지 대화 태도(`ApproachKey = 'warm' | 'direct' | 'pushpull' | 'deep'`, `APPROACH_OPTIONS`, `MATRIX`) 반응·호감도·추천 대사 시뮬레이션
+- `src/engine/chatCoach.ts` · `src/engine/coachLines.ts`: 규칙 기반 화자 분리(`splitChatLog`), 말투·분위기·순간 분석(`coachChat`), 태도×순간별 다음 대사 60종 선택
+- `src/shared/storage.ts` · `src/shared/korean.ts`: `chrome.storage.sync`/`local` 분산 저장·마이그레이션, 한글·숫자·영문 받침 판별 조사 자동 결합(`hasBatchim`, `josa`)
 
 ### 4-2. 면접 현장 예상 라이브 수정 시나리오 5선
 
 #### 시나리오 A. 새로운 캐릭터 속성 키워드나 생일 표기 형식 추가
 - **수정 위치**: [`src/engine/traitMapper.ts`](../src/engine/traitMapper.ts)
-  - 키워드 추가: `ELEMENT_KEYWORDS` 객체의 `wood | fire | earth | metal | water` 배열에 키워드 문자열 추가
-  - 생일 패턴 추가: `parseBirthFromText(text)` 내 정규식 패턴 추가 (예: `MM/DD`, `생일: O월 O일` 변형 등)
+  - 키워드 추가: `TRAIT_KEYWORDS` 객체의 `wood | fire | earth | metal | water` 배열에 키워드 문자열 추가
+  - 생일 패턴 추가: `parseBirthFromText(rawText)` 내 정규식 패턴 추가
 - **즉시 검증**: `npx vitest run src/engine/__tests__/sajuEngine.test.ts`
 
-#### 시나리오 B. 새로운 궁합 보너스/페널티 규칙 추가 (예: 띠 궁합·천간합 등)
-- **수정 위치**: [`src/engine/compatibility.ts`](../src/engine/compatibility.ts)의 `evaluateCompatibility(me, target, targetName, options)`
-  - 점수 가감 후 `scoreBreakdown.push({ label: '띠 케미 보너스', delta: +5, reason: '...' })` 한 줄만 추가하면 UI의 **「점수 이유」 드로어**(`CompatibilityTab.tsx`)와 총점에 자동 반영됩니다.
+#### 시나리오 B. 새로운 궁합 보너스/페널티 규칙 추가 (예: 월지 궁합·특수 살 등)
+- **수정 위치**: [`src/engine/compatibility.ts`](../src/engine/compatibility.ts)의 `COMPAT_WEIGHTS` 및 `evaluateCompatibility(self, partner, partnerName, options)`
+  - 가중치 추가 후 `scoreBreakdown.push({ label: '...', delta: +5, reason: '...' })` 한 줄만 추가하면 UI의 **「점수 이유」 드로어**(`CompatibilityTab.tsx`)와 총점에 자동 반영됩니다.
 - **즉시 검증**: `npx vitest run src/engine/__tests__/sajuEngine.test.ts`
 
-#### 시나리오 C. 대화 태도 시뮬레이터에 5번째 전략(예: `질투 유발`) 추가
+#### 시나리오 C. 대화 태도 시뮬레이터에 5번째 전략(예: `'jealousy'`) 추가
 - **수정 위치**:
-  1. [`src/engine/reactionSimulator.ts`](../src/engine/reactionSimulator.ts): `ApproachKey` 유니온에 `'jealousy'` 추가 → `APPROACH_LIST`에 메타 추가 → `buildScript` 내 오행별 반응 정의
-  2. [`src/ui/components/SajuIcons.tsx`](../src/ui/components/SajuIcons.tsx): `ApproachEmblem`에 아이콘 분기 추가
-- **결과**: [`ReactionSimulatorCard.tsx`](../src/ui/components/ReactionSimulatorCard.tsx)가 `APPROACH_LIST`를 순회 렌더링하므로 UI 버튼·게이지·복사 기능이 즉시 동작합니다.
+  1. [`src/engine/reactionSimulator.ts`](../src/engine/reactionSimulator.ts): `ApproachKey` 유니온에 `'jealousy'` 추가 → `APPROACH_OPTIONS`에 메타 추가 → `MATRIX` 내 5행별 반응 정의
+  2. [`src/ui/iconArt.ts`](../src/ui/iconArt.ts): `APPROACH_ART`와 `APPROACH_COLOR`에 아이콘 패스·색상 추가 (`SajuIcons.tsx`의 `ApproachEmblem`과 `pdfExporter.ts`에 동시 반영)
+  3. [`src/engine/chatCoach.ts`](../src/engine/chatCoach.ts) · [`src/engine/coachLines.ts`](../src/engine/coachLines.ts): `APPROACH_SIGNALS`, `APPROACH_TIE_ORDER`, `BANK`에 새 전략 분기 추가
+- **결과**: [`ReactionSimulatorCard.tsx`](../src/ui/features/compatibility/ReactionSimulatorCard.tsx)가 `APPROACH_OPTIONS`를 순회 렌더링하므로 UI 버튼·게이지·복사 기능이 즉시 동작합니다.
 
-#### 시나리오 D. 인연 도감에 '즐겨찾기(하트 핀)' 또는 '점수순/최신순 정렬' 추가
+#### 시나리오 D. 인연 도감에 '즐겨찾기(하트 핀)' 고정 기능 추가
 - **수정 위치**:
   1. [`src/shared/types.ts`](../src/shared/types.ts): `HistoryEntry`에 `pinned?: boolean` 필드 추가
   2. [`src/shared/storage.ts`](../src/shared/storage.ts): `togglePinHistoryEntry(key)` 헬퍼 추가 (`upsertHistoryEntry`에서 기존 `pinned` 보존)
-  3. [`src/ui/components/MySajuHistoryTab.tsx`](../src/ui/components/MySajuHistoryTab.tsx): 필터 탭(`filter`) 옆 정렬 상태 또는 카드 우측 핀 토글 버튼 연결
+  3. [`src/shared/history.ts`](../src/shared/history.ts) · [`src/ui/features/my-saju/MySajuHistoryTab.tsx`](../src/ui/features/my-saju/MySajuHistoryTab.tsx): `sortHistory`에서 `pinned` 항목을 최상단 정렬하고 카드 우측에 핀 토글 버튼 연결
 
-#### 시나리오 E. 채팅 지시문에 사용자 닉네임(`userBirth.name`) 페르소나 반영
-- **수정 위치**: [`src/engine/promptGenerator.ts`](../src/engine/promptGenerator.ts)의 `generateDailyFortune(me, characterSaju, characterName, today, userName?)`에 `userName` 인자를 전달하고 `josa(userName, '이/가')`로 상황 지시문에 사용자 호칭을 자연스럽게 삽입.
+#### 시나리오 E. 채팅 지시문에 사용자 닉네임(`userInput.name`) 페르소나 반영
+- **수정 위치**: [`src/engine/promptGenerator.ts`](../src/engine/promptGenerator.ts)의 `generateDailyFortune({ user, character, characterName, date?, userName? })` 파라미터에 `userName`을 추가하고 `josa(userName, '이/가')`로 상황 지시문에 사용자 호칭을 자연스럽게 삽입.

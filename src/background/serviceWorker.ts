@@ -1,18 +1,18 @@
 import { cachePlotContext, findCachedPlotByTitle, loadLastContext } from '../shared/storage';
 import type { ZetaPlotContext } from '../shared/types';
+import { isZetaUrl, mergeRoomWithCachedPlot } from './tabHelpers';
 
-chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});
+const setupPanelBehavior = () => {
+  chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});
+};
+chrome.runtime?.onInstalled?.addListener(setupPanelBehavior);
+setupPanelBehavior();
 
 async function handleIncomingContext(ctx: ZetaPlotContext): Promise<ZetaPlotContext> {
   if (ctx.pageType === 'room') {
     const matched = await findCachedPlotByTitle(ctx.title);
     if (matched) {
-      const merged: ZetaPlotContext = {
-        ...matched,
-        pageType: 'room',
-        url: ctx.url,
-        extractedAt: Date.now(),
-      };
+      const merged = mergeRoomWithCachedPlot(ctx, matched);
       await cachePlotContext(merged);
       return merged;
     }
@@ -49,12 +49,13 @@ async function extractFromTabWithAutoInject(tabId: number): Promise<ZetaPlotCont
 }
 
 async function forceRefreshFromZetaTab(): Promise<{
-  status: 'synced' | 'zeta_home' | 'cached' | 'no_zeta_tab';
+  status: 'synced' | 'zeta_home' | 'room_uncached' | 'cached' | 'no_zeta_tab';
   context: ZetaPlotContext | null;
+  roomTitle?: string;
 }> {
   // 1) 현재 포커스된 창의 활성 탭 우선 확인
   const activeTabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  let targetTab = activeTabs.find((t) => t.id && t.url?.includes('zeta-ai.io'));
+  let targetTab = activeTabs.find((t) => t.id && isZetaUrl(t.url));
 
   // 2) 활성 탭이 제타가 아니면 열려 있는 제타 탭 중 활성/최근 탭 탐색
   if (!targetTab) {
@@ -69,6 +70,9 @@ async function forceRefreshFromZetaTab(): Promise<{
         return { status: 'synced', context: extracted };
       }
       const cached = await loadLastContext();
+      if (extracted.pageType === 'room') {
+        return { status: 'room_uncached', context: cached, roomTitle: extracted.title };
+      }
       return { status: 'zeta_home', context: cached };
     }
   }
@@ -106,19 +110,29 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   return false;
 });
 
-// 사용자가 다른 제타 탭으로 전환할 때도 자동 동기화 푸시
-chrome.tabs?.onActivated?.addListener(({ tabId }) => {
-  chrome.tabs
-    .get(tabId)
-    .then(async (tab) => {
-      if (tab?.url?.includes('zeta-ai.io')) {
-        const resolved = await extractFromTabWithAutoInject(tabId);
-        if (resolved && resolved.characters.length > 0) {
-          chrome.runtime
-            .sendMessage({ type: 'SIDEPANEL_CONTEXT_PUSH', payload: resolved })
-            .catch(() => {});
-        }
+// 사용자가 다른 제타 탭으로 전환하거나 제타 탭 로딩이 끝났을 때도 자동 동기화 푸시
+const syncTabIfZeta = (tabId: number, url?: string | null) => {
+  if (!isZetaUrl(url)) return;
+  extractFromTabWithAutoInject(tabId)
+    .then((resolved) => {
+      if (resolved && resolved.characters.length > 0) {
+        chrome.runtime
+          .sendMessage({ type: 'SIDEPANEL_CONTEXT_PUSH', payload: resolved })
+          .catch(() => {});
       }
     })
     .catch(() => {});
+};
+
+chrome.tabs?.onActivated?.addListener(({ tabId }) => {
+  chrome.tabs
+    .get(tabId)
+    .then((tab) => syncTabIfZeta(tabId, tab?.url))
+    .catch(() => {});
+});
+
+chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status === 'complete' && tab?.active) {
+    syncTabIfZeta(tabId, tab.url);
+  }
 });

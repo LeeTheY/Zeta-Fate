@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, Crown, Edit3, ExternalLink, Trash2, X } from 'lucide-react';
-import type { ElementKey, HistoryEntry, Pillar, SajuProfile, UserBirthInput } from '../../shared/types';
-import { ELEMENT_META, ELEMENT_ORDER } from '../../engine/manse';
-import { isTensionGrade, sortHistory, type HistorySort } from '../../shared/history';
-import { ElementEmblem } from './SajuIcons';
-import { SpotlightCard } from './SpotlightCard';
-import { CharacterAvatar, Collapse, Panel, Segmented, SectionTitle } from './ui';
+import type { ElementKey, HistoryEntry, Pillar, SajuProfile, UserBirthInput } from '../../../shared/types';
+import { ELEMENT_META, ELEMENT_ORDER } from '../../../engine/manse';
+import { isTensionGrade, sortHistory, type HistorySort } from '../../../shared/history';
+import { ElementEmblem } from '../../components/SajuIcons';
+import { SpotlightCard } from '../../components/SpotlightCard';
+import { CharacterAvatar, Collapse, Panel, Segmented, SectionTitle } from '../../components/ui';
 
 interface Props {
   userInput: UserBirthInput;
@@ -181,12 +181,15 @@ export const MySajuHistoryTab: React.FC<Props> = ({
               {pillars.map(({ label, p }) => (
                 <div
                   key={label}
-                  className={`rounded-lg py-2.5 ${label === '일주(나)' ? 'bg-surface-2 ring-1 ring-primary/40' : 'bg-well'}`}
+                  className={`rounded-lg px-1 py-2.5 ${label === '일주(나)' ? 'bg-surface-2 ring-1 ring-primary/40' : 'bg-well'}`}
                 >
                   <p className="text-micro text-fg-4">{label}</p>
                   {p ? (
                     <>
-                      <p className="mt-1 text-sm font-bold text-fg">
+                      <p className="mt-1 text-micro font-medium text-primary-soft">
+                        {label === '일주(나)' ? '일간' : (p.tenGod?.name ?? '')}
+                      </p>
+                      <p className="mt-0.5 text-sm font-bold text-fg">
                         {p.stem}
                         {p.branch}
                       </p>
@@ -194,13 +197,30 @@ export const MySajuHistoryTab: React.FC<Props> = ({
                         {p.stemHanja}
                         {p.branchHanja}
                       </p>
+                      {p.branchTenGod && (
+                        <p className="mt-1 text-micro text-fg-3">{p.branchTenGod.name}</p>
+                      )}
+                      {p.hiddenStems && p.hiddenStems.length > 0 && (
+                        <p className="mt-0.5 text-[10px] text-fg-4" title="지장간(여기·중기·본기)">
+                          {p.hiddenStems.join('·')}
+                        </p>
+                      )}
                     </>
                   ) : (
-                    <p className="mt-2 text-micro text-fg-4">시간 미입력</p>
+                    <p className="mt-3 text-micro text-fg-4">시간 미입력</p>
                   )}
                 </div>
               ))}
             </div>
+            {userSaju.strength && (
+              <div className="mt-2.5 flex items-start gap-2 rounded-lg bg-well px-3 py-2 text-xs">
+                <span className="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-micro font-bold text-primary-soft">
+                  {userSaju.strength.label}
+                  {userSaju.strength.seasonSupport ? ' · 득령' : ''}
+                </span>
+                <p className="leading-relaxed text-fg-3">{userSaju.strength.summary}</p>
+              </div>
+            )}
           </Collapse>
         </div>
       </SpotlightCard>

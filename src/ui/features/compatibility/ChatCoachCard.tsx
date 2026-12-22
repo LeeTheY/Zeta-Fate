@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Download, Lightbulb, Loader2, MessagesSquare, Radio, RotateCcw, Shuffle } from 'lucide-react';
-import type { ElementKey } from '../../shared/types';
-import { APPROACH_OPTIONS } from '../../engine/reactionSimulator';
-import { CHAT_LOG_MAX_CHARS, coachChat, splitChatLog, type ChatTurn, type Speaker } from '../../engine/chatCoach';
-import { josa } from '../../shared/korean';
-import { SHORT_NOTICE } from '../../shared/notices';
-import { ApproachEmblem } from './SajuIcons';
-import { CopyButton, Panel, SectionTitle } from './ui';
-import { CHAT_IMPORT_MESSAGE, canImportChat, importChatFromZetaTab, readZetaRoom, type RoomTab } from '../chatImport';
+import { Check, ChevronDown, Download, Lightbulb, Loader2, MessagesSquare, Radio, RotateCcw, Shuffle, Sparkles } from 'lucide-react';
+import type { ElementKey } from '../../../shared/types';
+import { APPROACH_OPTIONS } from '../../../engine/reactionSimulator';
+import { CHAT_LOG_MAX_CHARS, coachChat, splitChatLog, type ChatTurn, type Speaker } from '../../../engine/chatCoach';
+import { SAMPLE_CHATS, type PartnerCue, type SpeechRegister } from '../../../engine/coachLines';
+import { josa } from '../../../shared/korean';
+import { SHORT_NOTICE } from '../../../shared/notices';
+import { ApproachEmblem } from '../../components/SajuIcons';
+import { CopyButton, Panel, Segmented, SectionTitle } from '../../components/ui';
+import { CHAT_IMPORT_MESSAGE, canImportChat, importChatFromZetaTab, readZetaRoom, type RoomTab } from '../../chatImport';
 
 interface Props {
   selfName: string;
@@ -41,6 +42,14 @@ const MOOD_STYLE = {
  * - 채팅방에서 가져오기: 채팅 본문 iframe(frame.pingpong.ai) 권한을 버튼을 누를 때만 요청해 화면의 말풍선을 읽는다.
  * - 붙여넣기: 권한 없이도 늘 쓸 수 있는 기본 방법. 가져오기에 실패하면 이쪽으로 안내한다.
  */
+const QUICK_SITUATIONS: Array<{ cue: Exclude<PartnerCue, 'neutral'>; label: string; sample: (c: string) => string }> = [
+  { cue: 'question', label: '질문 받았어요', sample: (c) => `${c}\n*잠시 눈을 맞추며 묻는다.* "당신은 어떻게 생각해요?"` },
+  { cue: 'tease', label: '떠보며 놀려요', sample: (c) => `${c}\n*입꼬리를 올리며 능글맞게 속삭인다.* "설마 지금 흔들린 거예요?"` },
+  { cue: 'flustered', label: '당황했어요', sample: (c) => `${c}\n*귀 끝이 붉어지며 시선을 피한다.* "그… 그런 뜻이 아니라요."` },
+  { cue: 'open', label: '속마음 꺼냈어요', sample: (c) => `${c}\n*목소리를 낮추고 조용히 말한다.* "사실 아무한테도 말 못 한 얘기가 있어요."` },
+  { cue: 'cold', label: '차가워졌어요', sample: (c) => `${c}\n*한숨을 쉬며 차갑게 시선을 돌린다.* "오늘은 이만 얘기하죠."` },
+];
+
 export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, characterElement, otherNames = [] }) => {
   const [draft, setDraft] = useState('');
   const [rawTurns, setRawTurns] = useState<ChatTurn[] | null>(null);
@@ -51,6 +60,7 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
   const [followNote, setFollowNote] = useState('');
   const room = useRef<RoomTab | null>(null);
   const [lineIdx, setLineIdx] = useState(0);
+  const [registerOverride, setRegisterOverride] = useState<SpeechRegister | null>(null);
   /** 사용자가 직접 바꾼 화자 (자동 이어 보기로 다시 읽어도 유지) */
   const manual = useRef(new Map<string, Speaker>());
   const importable = canImportChat();
@@ -69,14 +79,42 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
   }, [rawTurns, keys, characterName]);
 
   const report = useMemo(
-    () => (turns ? coachChat(turns, { partnerName: characterName, partnerElement: characterElement, otherNames }) : null),
-    [turns, characterName, characterElement, otherNames]
+    () =>
+      turns
+        ? coachChat(turns, {
+            partnerName: characterName,
+            partnerElement: characterElement,
+            otherNames,
+            register: registerOverride ?? undefined,
+          })
+        : null,
+    [turns, characterName, characterElement, otherNames, registerOverride]
   );
   useEffect(() => setLineIdx(0), [report?.nextLine]);
+
+  const quickAnalyzeCue = (item: (typeof QUICK_SITUATIONS)[number]) => {
+    const raw = item.sample(characterName);
+    const next = splitChatLog(raw, { partnerName: characterName, selfName, otherNames });
+    manual.current.clear();
+    setRegisterOverride(null);
+    setSource('paste');
+    setRawTurns(next.length ? next : null);
+  };
+
+  const analyzeSample = () => {
+    const sample = SAMPLE_CHATS[characterElement](characterName, selfName || '나');
+    setDraft(sample);
+    const next = splitChatLog(sample, { partnerName: characterName, selfName, otherNames });
+    manual.current.clear();
+    setRegisterOverride(null);
+    setSource('paste');
+    setRawTurns(next.length ? next : null);
+  };
 
   const analyze = () => {
     const next = splitChatLog(draft, { partnerName: characterName, selfName, otherNames });
     manual.current.clear();
+    setRegisterOverride(null);
     setSource('paste');
     setRawTurns(next.length ? next : null);
   };
@@ -106,23 +144,29 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
     const pinned = room.current;
     if (source !== 'room' || !follow || !rawTurns || !pinned) return;
     let stopped = false;
+    let inFlight = false;
     const tick = async () => {
-      if (document.hidden) return;
-      const result = await readZetaRoom(names, pinned);
-      if (stopped) return;
-      if (!result.ok) {
-        if (result.reason === 'room_changed') {
-          setFollow(false);
-          setFollowNote('');
-          setImportError(CHAT_IMPORT_MESSAGE.room_changed);
+      if (document.hidden || inFlight) return;
+      inFlight = true;
+      try {
+        const result = await readZetaRoom(names, pinned);
+        if (stopped) return;
+        if (!result.ok) {
+          if (result.reason === 'room_changed') {
+            setFollow(false);
+            setFollowNote('');
+            setImportError(CHAT_IMPORT_MESSAGE.room_changed);
+          }
+          return;
         }
-        return;
+        setFollowNote('');
+        setRawTurns((prev) => {
+          const sig = (list: ChatTurn[] | null) => (list ?? []).map((t) => `${t.speaker}:${t.name ?? ''}:${t.text}`).join('|');
+          return sig(prev) === sig(result.turns) ? prev : result.turns;
+        });
+      } finally {
+        inFlight = false;
       }
-      setFollowNote('');
-      setRawTurns((prev) => {
-        const sig = (list: ChatTurn[] | null) => (list ?? []).map((t) => `${t.speaker}:${t.name ?? ''}:${t.text}`).join('|');
-        return sig(prev) === sig(result.turns) ? prev : result.turns;
-      });
     };
     const id = window.setInterval(tick, FOLLOW_MS);
     return () => {
@@ -142,6 +186,7 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
   const reset = () => {
     manual.current.clear();
     room.current = null;
+    setRegisterOverride(null);
     setRawTurns(null);
     setDraft('');
     setImportError('');
@@ -167,11 +212,25 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
       {!turns ? (
         <>
           <p className="mb-3 text-xs leading-relaxed text-fg-3">
-            {importable
-              ? '제타 채팅방을 열어 둔 채 가져오거나, 대화를 복사해 붙여 넣어 주세요.'
-              : '제타 채팅창에서 대화를 드래그해 복사한 뒤 붙여 넣어 주세요.'}{' '}
-            이 기기 안에서만 분석하고 어디에도 저장하지 않아요. {SHORT_NOTICE.coach}
+            방금 {josa(characterName, '이/가')} 보인 반응을 눌러 바로 답장 추천을 받거나, 대화 내용을 가져와 분석해 보세요. {SHORT_NOTICE.coach}
           </p>
+
+          <div className="mb-3">
+            <p className="mb-1.5 text-micro font-semibold text-fg-3">지금 어떤 상황인가요? (1클릭 즉시 코칭)</p>
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_SITUATIONS.map((item) => (
+                <button
+                  key={item.cue}
+                  type="button"
+                  onClick={() => quickAnalyzeCue(item)}
+                  className="rounded-lg border border-line-strong bg-surface-2 px-2.5 py-1.5 text-xs font-medium text-fg-2 transition-colors hover:border-primary/50 hover:bg-surface-3 hover:text-fg"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {importable && (
             <div className="mb-3">
               <button
@@ -187,8 +246,8 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
                 )}
                 {importing ? '대화 읽는 중…' : '지금 채팅방에서 가져오기'}
               </button>
-              <p className="mt-1 text-[11px] leading-relaxed text-fg-4">
-                처음 한 번 크롬이 채팅창 읽기 권한을 물어봐요. 화면에 불러온 대화까지만 가져와요.
+              <p className="mt-1 text-micro leading-relaxed text-fg-4">
+                처음 한 번만 채팅창 읽기 권한을 요청하며, 대화 원문은 어디에도 저장하지 않아요.
               </p>
               {importError && (
                 <p role="alert" className="mt-1.5 text-xs text-warning">
@@ -197,22 +256,34 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
               )}
             </div>
           )}
-          <label htmlFor="coach-input" className="sr-only">
-            {josa(characterName, '와/과')} 나눈 대화 붙여넣기
+
+          <label htmlFor="coach-input" className="mb-1 block text-micro font-medium text-fg-3">
+            또는 대화 붙여넣기 (캐릭터 마지막 1마디만 넣어도 바로 코칭해요)
           </label>
           <textarea
             id="coach-input"
             value={draft}
-            // 너무 길면 최근 대화(끝부분)를 남긴다: 코칭은 마지막 답을 기준으로 한다
             onChange={(e) => setDraft(e.target.value.slice(-CHAT_LOG_MAX_CHARS))}
-            rows={5}
-            placeholder={`${characterName}\n*창밖을 보다가 고개를 돌린다.* "왔어요?"\n\n나\n*가방을 내려놓으며* "오늘 좀 늦었죠. 기다렸어요?"`}
+            rows={4}
+            placeholder={`${characterName}\n*창밖을 보다가 고개를 돌린다.* "왔어요?"`}
             className="field w-full resize-y px-3 py-2.5 text-xs leading-relaxed"
           />
           <div className="mt-2 flex items-center justify-between gap-2">
-            <span className="text-[11px] tabular-nums text-fg-4">
-              {draft.length.toLocaleString()} / {CHAT_LOG_MAX_CHARS.toLocaleString()}자
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-micro tabular-nums text-fg-4">
+                {draft.length.toLocaleString()} / {CHAT_LOG_MAX_CHARS.toLocaleString()}자
+              </span>
+              {!draft.trim() && (
+                <button
+                  type="button"
+                  onClick={analyzeSample}
+                  className="inline-flex items-center gap-1 rounded-md bg-surface-2 px-2 py-1 text-micro font-semibold text-primary-soft transition-colors hover:bg-surface-3 hover:text-fg"
+                >
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  예시 대화 체험
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={analyze}
@@ -230,7 +301,7 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
             <div className="rounded-xl bg-well p-3">
               <p className="text-body font-bold text-fg">{report.headline}</p>
               {!report.tooShort && (
-                <p className="mt-1 text-[11px] text-fg-3">
+                <p className="mt-1 text-micro text-fg-3">
                   방금 {characterName}: <span className="font-semibold text-fg-2">{report.lastPartnerCueLabel}</span>
                 </p>
               )}
@@ -242,7 +313,7 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
                   { k: '*지문*', v: `${Math.round(report.actionRate * 100)}%`, cls: 'text-fg' },
                 ].map((m) => (
                   <div key={m.k} className="rounded-lg bg-surface px-1 py-1.5">
-                    <dt className="text-[11px] text-fg-4">{m.k}</dt>
+                    <dt className="text-micro text-fg-4">{m.k}</dt>
                     <dd className={`text-xs font-bold tabular-nums ${m.cls}`}>{m.v}</dd>
                   </div>
                 ))}
@@ -301,9 +372,21 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
 
             {/* 다음 대사 */}
             <div className="rounded-xl border border-primary-soft/40 bg-primary/10 p-3">
-              <div className="mb-1.5 flex items-center gap-2">
-                <ApproachEmblem approach={report.nextLineApproach} active />
-                <p className="text-xs font-semibold text-primary-soft">다음에 이렇게 이어 가 보세요 · {nextLabel}</p>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <ApproachEmblem approach={report.nextLineApproach} active />
+                  <p className="truncate text-xs font-semibold text-primary-soft">다음 대사 · {nextLabel}</p>
+                </div>
+                <Segmented
+                  label="추천 대사 말투"
+                  size="sm"
+                  value={report.register}
+                  onChange={(v) => setRegisterOverride(v as SpeechRegister)}
+                  options={[
+                    { value: 'polite', label: '존댓말' },
+                    { value: 'casual', label: '반말' },
+                  ]}
+                />
               </div>
               <p className="text-body text-fg" aria-live="polite">
                 {shownLine}
@@ -339,7 +422,7 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
                       type="button"
                       onClick={() => flip(t, i)}
                       aria-label={`${t.id + 1}번째 말: 지금 ${speakerLabel(t)}. 눌러서 바꾸기`}
-                      className={`mt-0.5 w-14 shrink-0 truncate rounded-md px-1.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                      className={`mt-0.5 w-14 shrink-0 truncate rounded-md px-1.5 py-0.5 text-micro font-semibold transition-colors ${
                         t.speaker === 'me'
                           ? 'bg-primary/25 text-primary-soft'
                           : t.speaker === 'other'

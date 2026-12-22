@@ -81,6 +81,9 @@ export const COMPAT_WEIGHTS = {
   yearTrine: 5,
   yearClash: -6,
   yearWonjin: -4,
+  // 월지(생활 리듬·가치관 궁합)
+  monthHarmony: 5,
+  monthClash: -4,
   fillWeak: 6,
   fillPartner: 4,
   yinYang: 3,
@@ -138,8 +141,8 @@ export function evaluateCompatibility(
     romance += 14;
     communication += 12;
     longevity += 10;
-    relationType = '식상 상생 · 내가 무장해제시키는 사이';
-    plainRelationType = '내가 상대의 경계를 푸는 사이';
+    relationType = isPair ? `식상 상생 · ${josa(safeSelfName, '이/가')} 경계를 푸는 사이` : '식상 상생 · 내가 무장해제시키는 사이';
+    plainRelationType = isPair ? `${josa(safeSelfName, '이/가')} ${safePartnerName}의 경계를 푸는 사이` : '내가 상대의 경계를 푸는 사이';
     scoreBreakdown.push({
       label: '상생 흐름 (내가 풀어줌)',
       delta: W.aGen,
@@ -155,8 +158,8 @@ export function evaluateCompatibility(
     romance += 13;
     communication += 14;
     longevity += 15;
-    relationType = '인성 상생 · 상대가 나를 챙기는 사이';
-    plainRelationType = '상대가 은근히 나를 다 챙기는 사이';
+    relationType = isPair ? `인성 상생 · ${josa(safePartnerName, '이/가')} 챙겨 주는 사이` : '인성 상생 · 상대가 나를 챙기는 사이';
+    plainRelationType = isPair ? `${josa(safePartnerName, '이/가')} 은근히 ${josa(safeSelfName, '을/를')} 챙기는 사이` : '상대가 은근히 나를 다 챙기는 사이';
     scoreBreakdown.push({
       label: '상생 흐름 (상대가 챙김)',
       delta: W.bGen,
@@ -172,8 +175,8 @@ export function evaluateCompatibility(
     romance += 8;
     tension += 18;
     longevity -= 6;
-    relationType = '재성 긴장 · 내가 페이스를 쥐는 밀당';
-    plainRelationType = '내가 대화 주도권을 쥐는 밀당';
+    relationType = isPair ? `재성 긴장 · ${josa(safeSelfName, '이/가')} 페이스를 쥐는 밀당` : '재성 긴장 · 내가 페이스를 쥐는 밀당';
+    plainRelationType = isPair ? `${josa(safeSelfName, '이/가')} 대화 주도권을 쥐는 밀당` : '내가 대화 주도권을 쥐는 밀당';
     scoreBreakdown.push({
       label: '주도권 줄다리기 (상극)',
       delta: W.aCtrl,
@@ -192,7 +195,7 @@ export function evaluateCompatibility(
     communication -= 6;
     longevity -= 8;
     relationType = '관성 끌림 · 긴장감 터지는 도파민';
-    plainRelationType = '휘말리면서도 눈이 가는 도파민 관계';
+    plainRelationType = isPair ? `${josa(safePartnerName, '이/가')} 주도권을 쥐고 흔드는 도파민 관계` : '휘말리면서도 눈이 가는 도파민 관계';
     scoreBreakdown.push({
       label: '강한 긴장, 낮은 안정 (상극)',
       delta: W.bCtrl,
@@ -309,6 +312,28 @@ export function evaluateCompatibility(
     scoreBreakdown.push(yearRule);
   }
 
+  // 월지(계절·생활 리듬 궁합)
+  const monthPair = `${self.month.branch}${partner.month.branch}`;
+  if (BRANCH_HARMONY_PAIRS.has(monthPair)) {
+    score += W.monthHarmony;
+    communication += 5;
+    longevity += 5;
+    scoreBreakdown.push({
+      label: '생활 리듬이 맞물림 (월지 육합)',
+      delta: W.monthHarmony,
+      reason: '일상 속도와 가치관이 자연스럽게 맞물리는 계절 조합이에요.',
+    });
+  } else if (BRANCH_CLASH_PAIRS.has(monthPair)) {
+    score += W.monthClash;
+    tension += 5;
+    longevity -= 4;
+    scoreBreakdown.push({
+      label: '생활 방식의 온도차 (월지 충)',
+      delta: W.monthClash,
+      reason: '중요하게 여기는 우선순위가 달라 가끔 의견이 갈릴 수 있어요.',
+    });
+  }
+
   if (partner.dominantElement === self.weakElement) {
     score += W.fillWeak;
     longevity += 8;
@@ -348,8 +373,8 @@ export function evaluateCompatibility(
   const finalScore = clampScore(score, W.min, 99);
   const withPartner = josa(safePartnerName, '와/과');
 
-  let grade = '은근히 스며드는 사이';
-  let headline = `${withPartner} 천천히 정들수록 깊어지는 관계`;
+  let grade = '강렬한 극과 극';
+  let headline = `${withPartner} 정반대 결이라 충돌과 변수가 큰 관계`;
 
   if (finalScore >= 90) {
     grade = '천생연분';
@@ -365,11 +390,12 @@ export function evaluateCompatibility(
     headline = `${withPartner} 부딪힐수록 오히려 더 신경 쓰이는 사이`;
   }
 
+  const clampedLongevity = clampScore(longevity);
   const qaItems: CompatibilityQA[] = [
     {
       id: 'style',
       question: '둘이 붙으면 어떤 분위기야?',
-      answer: `${josa(safePartnerName, '은/는')} 나에게 ${tenGodToPartner.roleTitle} 같은 존재예요. ${tenGodToPartner.relationshipVibe}`,
+      answer: `${josa(safePartnerName, '은/는')} ${isPair ? `${safeSelfName}에게` : '나에게'} ${tenGodToPartner.roleTitle} 같은 존재예요. ${tenGodToPartner.relationshipVibe}`,
     },
     {
       id: 'fight',
@@ -378,7 +404,7 @@ export function evaluateCompatibility(
     },
     {
       id: 'inner',
-      question: `${josa(safePartnerName, '은/는')} 나를 어떻게 봐?`,
+      question: `${josa(safePartnerName, '은/는')} ${isPair ? josa(safeSelfName, '을/를') : '나를'} 어떻게 봐?`,
       answer: `${safePartnerName} 시선에서 ${josa(safeSelfName, '은/는')} ${tenGodToSelf.roleTitle}에 가까워요. ${tenGodToSelf.shortDesc}라고 느끼고 있어요.`,
     },
     {
@@ -387,13 +413,36 @@ export function evaluateCompatibility(
       answer:
         tension >= 80
           ? `긴장감(${clampScore(tension)}점)이 높은 조합이라, 단둘이 고립되거나 비밀을 들키는 돌발 장면에서 진도가 확 나가요.`
-          : `안정감(${clampScore(longevity)}점)이 좋은 조합이라, 늦은 밤 힘을 빼고 속이야기를 나눌 때 결정적으로 가까워져요.`,
+          : clampedLongevity >= 65
+            ? `안정감(${clampedLongevity}점)이 좋은 조합이라, 늦은 밤 힘을 빼고 속이야기를 나눌 때 결정적으로 가까워져요.`
+            : `극적인 충돌보다는 사소한 일상 대화를 차근차근 쌓아 갈 때 조금씩 거리가 좁혀지는 조합이에요.`,
     },
   ];
 
-  const trianglePrompt = isPair
-    ? `*${josa(safeSelfName, '와/과')} ${safePartnerName} 사이에 미묘한 침묵이 흐르는 순간, 문을 열고 자연스럽게 둘 사이로 걸어 들어간다.* "두 사람 표정이 왜 그래요? 내가 못 들을 얘기라도 하고 있었어요?"`
-    : undefined;
+  const buildTrianglePrompt = (): string => {
+    const withSelf = josa(safeSelfName, '와/과');
+    const selfSubj = josa(safeSelfName, '이/가');
+    const partnerSubj = josa(safePartnerName, '이/가');
+    if (flowType === 'a_controls_b' || flowType === 'b_controls_a') {
+      return `*${withSelf} ${safePartnerName} 사이에 날 선 기싸움이 오가는 순간, 둘 사이를 자연스럽게 가로질러 서며 시선을 끌어당긴다.* "둘이 또 신경전 중이에요? 잠깐 멈추고 내 얘기부터 들어볼래요?"`;
+    }
+    if (flowType === 'a_generates_b') {
+      return finalScore >= 80
+        ? `*${selfSubj} 유독 ${safePartnerName}만 챙기는 모습을 보고 장난스럽게 둘 사이로 고개를 내민다.* "와, 두 사람 분위기가 너무 다정한데요? 나도 이 자리에 끼워줄 거죠?"`
+        : `*${selfSubj} ${safePartnerName} 눈치를 살피며 말을 아끼는 순간, 가볍게 대화를 받으며 분위기를 환기한다.* "두 사람 지금 무슨 얘기 중이었어요? 나한테도 살짝 알려줘요."`;
+    }
+    if (flowType === 'b_generates_a') {
+      return finalScore >= 80
+        ? `*${partnerSubj} 자연스럽게 ${safeSelfName} 편을 들어주는 장면을 보고 살짝 웃으며 둘 곁에 선다.* "둘이 벌써 한 팀 된 거예요? 나 빼고 작전 짜는 건 반칙인데."`
+        : `*${partnerSubj} ${safeSelfName}에게 조심스레 다가가는 틈에 자연스럽게 합류한다.* "마침 잘 만났네요. 둘이 같이 있으니까 분위기가 색다른데, 무슨 일 있어요?"`;
+    }
+    // same_element
+    return finalScore >= 80
+      ? `*${withSelf} ${safePartnerName} 둘이서만 죽이 맞아 웃고 있는 자리에 슬쩍 끼어든다.* "두 사람만 아는 비밀 얘기라도 있어요? 표정이 아주 똑같은데요?"`
+      : `*${withSelf} ${safePartnerName} 둘 다 먼저 말을 안 꺼내고 자존심 싸움을 하는 순간, 문을 열고 걸어 들어간다.* "두 사람 표정이 왜 그래요? 내가 중재라도 해줄까요?"`;
+  };
+
+  const trianglePrompt = isPair ? buildTrianglePrompt() : undefined;
 
   return {
     score: finalScore,

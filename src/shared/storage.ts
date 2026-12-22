@@ -5,6 +5,7 @@ import type {
   ZetaPlotContext,
 } from './types';
 import { isDemoPlotId, withoutDemoEntries } from './history';
+import { matchCachedPlotByTitle } from '../background/tabHelpers';
 
 /**
  * 저장 위치 두 곳
@@ -25,8 +26,10 @@ const KEYS = {
 const HISTORY_PREFIX = 'zeta_saju_h:';
 const OVERRIDE_PREFIX = 'zeta_saju_ov:';
 export const HISTORY_LIMIT = 40;
-/** 동기화 저장소의 항목당 한도(8KB)보다 넉넉히 작게 */
-const SYNC_ITEM_BUDGET = 6000;
+/** 동기화 저장소의 항목당 한도(8,192 UTF-8 바이트)보다 넉넉히 작게 */
+const SYNC_ITEM_BYTE_BUDGET = 7000;
+const utf8Bytes = (s: string): number =>
+  typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(s).length : s.length * 3;
 
 type Items = Record<string, unknown>;
 interface Area {
@@ -105,50 +108,61 @@ function pick<T>(items: Items, prefix: string): Array<[string, T]> {
     .map(([k, v]) => [k.slice(prefix.length), v as T]);
 }
 
-/** 동기화 항목 한도를 넘지 않게: 너무 크면 이미지 주소부터 뺀다 */
+/** 동기화 항목 한도(UTF-8 바이트 + 키 길이)를 넘지 않게: 크면 이미지 주소부터 뺀다 */
 function compactEntry(entry: HistoryEntry): HistoryEntry {
-  if (JSON.stringify(entry).length <= SYNC_ITEM_BUDGET) return entry;
+  const keyBytes = utf8Bytes(HISTORY_PREFIX + entry.key);
+  if (keyBytes + utf8Bytes(JSON.stringify(entry)) <= SYNC_ITEM_BYTE_BUDGET) return entry;
   const { imageUrl: _drop, ...rest } = entry;
-  return rest;
+  if (keyBytes + utf8Bytes(JSON.stringify(rest)) <= SYNC_ITEM_BYTE_BUDGET) return rest;
+  return {
+    ...rest,
+    plotTitle: rest.plotTitle.slice(0, 60),
+    url: rest.url.slice(0, 200),
+  };
 }
 
 /* ---------- v7.8 이전 기기 저장 → 동기화 저장 1회 이전 ---------- */
 
 let migration: Promise<void> | null = null;
 function ensureMigrated(): Promise<void> {
-  migration ??= safe(async () => {
-    const sync = syncArea();
-    const local = localArea();
-    const legacy = await local.get([KEYS.USER_BIRTH, KEYS.LEGACY_HISTORY, KEYS.LEGACY_OVERRIDES]);
-    const hasLegacyLists = KEYS.LEGACY_HISTORY in legacy || KEYS.LEGACY_OVERRIDES in legacy;
-    const separateAreas = sync.name !== local.name;
-    const legacyBirth = separateAreas ? legacy[KEYS.USER_BIRTH] : undefined;
-    if (!hasLegacyLists && !legacyBirth) return;
+  if (!migration) {
+    migration = (async () => {
+      const sync = syncArea();
+      const local = localArea();
+      const legacy = await local.get([KEYS.USER_BIRTH, KEYS.LEGACY_HISTORY, KEYS.LEGACY_OVERRIDES]);
+      const hasLegacyLists = KEYS.LEGACY_HISTORY in legacy || KEYS.LEGACY_OVERRIDES in legacy;
+      const separateAreas = sync.name !== local.name;
+      const legacyBirth = separateAreas ? legacy[KEYS.USER_BIRTH] : undefined;
+      if (!hasLegacyLists && !legacyBirth) return;
 
-    const current = await sync.get(null);
-    const writes: Items = {};
-    if (legacyBirth && !current[KEYS.USER_BIRTH]) writes[KEYS.USER_BIRTH] = legacyBirth;
-    const oldHistory = legacy[KEYS.LEGACY_HISTORY];
-    if (Array.isArray(oldHistory)) {
-      withoutDemoEntries(oldHistory as HistoryEntry[])
-        .slice(0, HISTORY_LIMIT)
-        .forEach((e) => {
-          const k = HISTORY_PREFIX + e.key;
-          const there = current[k] as HistoryEntry | undefined;
-          if (!there || there.updatedAt < e.updatedAt) writes[k] = compactEntry(e);
+      const current = await sync.get(null);
+      const writes: Items = {};
+      if (legacyBirth && !current[KEYS.USER_BIRTH]) writes[KEYS.USER_BIRTH] = legacyBirth;
+      const oldHistory = legacy[KEYS.LEGACY_HISTORY];
+      if (Array.isArray(oldHistory)) {
+        withoutDemoEntries(oldHistory as HistoryEntry[])
+          .slice(0, HISTORY_LIMIT)
+          .forEach((e) => {
+            const k = HISTORY_PREFIX + e.key;
+            const there = current[k] as HistoryEntry | undefined;
+            if (!there || there.updatedAt < e.updatedAt) writes[k] = compactEntry(e);
+          });
+      }
+      const oldOverrides = legacy[KEYS.LEGACY_OVERRIDES];
+      if (oldOverrides && typeof oldOverrides === 'object') {
+        Object.entries(oldOverrides as Record<string, CharacterBirthOverride>).forEach(([charKey, ov]) => {
+          if (!current[OVERRIDE_PREFIX + charKey]) writes[OVERRIDE_PREFIX + charKey] = ov;
         });
-    }
-    const oldOverrides = legacy[KEYS.LEGACY_OVERRIDES];
-    if (oldOverrides && typeof oldOverrides === 'object') {
-      Object.entries(oldOverrides as Record<string, CharacterBirthOverride>).forEach(([charKey, ov]) => {
-        if (!current[OVERRIDE_PREFIX + charKey]) writes[OVERRIDE_PREFIX + charKey] = ov;
-      });
-    }
-    if (Object.keys(writes).length) await sync.set(writes);
-    const stale: string[] = [KEYS.LEGACY_HISTORY, KEYS.LEGACY_OVERRIDES];
-    if (separateAreas) stale.push(KEYS.USER_BIRTH);
-    await local.remove(stale);
-  }, undefined);
+      }
+      if (Object.keys(writes).length) await sync.set(writes);
+      const stale: string[] = [KEYS.LEGACY_HISTORY, KEYS.LEGACY_OVERRIDES];
+      if (separateAreas) stale.push(KEYS.USER_BIRTH);
+      await local.remove(stale);
+    })().catch(() => {
+      // 일시적 스토리지 오류 시 다음 호출에서 다시 시도할 수 있도록 캐시를 비운다
+      migration = null;
+    });
+  }
   return migration;
 }
 
@@ -188,6 +202,7 @@ const sameExceptTime = (a: HistoryEntry, b: HistoryEntry) =>
 
 export async function upsertHistoryEntry(entry: HistoryEntry): Promise<HistoryEntry[]> {
   if (isDemoPlotId(entry.plotId)) return loadHistory();
+  await ensureMigrated();
   const area = syncArea();
   const k = HISTORY_PREFIX + entry.key;
   const there = (await safe(() => area.get([k]), {} as Items))[k] as HistoryEntry | undefined;
@@ -287,17 +302,7 @@ export async function loadLastContext(): Promise<ZetaPlotContext | null> {
 
 export async function findCachedPlotByTitle(title: string): Promise<ZetaPlotContext | null> {
   const cache = (await getItem<Record<string, ZetaPlotContext>>(KEYS.PLOT_CACHE)) ?? {};
-  const normalized = (title ?? '').trim().toLowerCase();
-  const list = Object.values(cache).sort((a, b) => b.extractedAt - a.extractedAt);
-  if (!normalized) return list[0] ?? null;
-  return (
-    list.find(
-      (p) =>
-        p.title.toLowerCase().includes(normalized) || normalized.includes(p.title.toLowerCase())
-    ) ??
-    list[0] ??
-    null
-  );
+  return matchCachedPlotByTitle(cache, title);
 }
 
 /**
@@ -309,11 +314,19 @@ export async function clearAllSavedData(): Promise<void> {
     (Object.values(KEYS) as string[]).includes(k) ||
     k.startsWith(HISTORY_PREFIX) ||
     k.startsWith(OVERRIDE_PREFIX) ||
-    k.startsWith('zeta_fate_opened_'); // 운명의 패 열람 기록 (localStorage)
+    k.startsWith('zeta_fate_opened_') || // 운명의 패 열람 기록 (localStorage)
+    k.startsWith('zeta_fate_mission_'); // 오늘의 인연 미션 기록 (localStorage)
   for (const area of new Set([syncArea(), localArea(), webArea])) {
     await safe(async () => {
       const keys = Object.keys(await area.get(null)).filter(ours);
       if (keys.length) await area.remove(keys);
     }, undefined);
+  }
+  // 손상된 JSON으로 webArea.get에서 건너뛴 localStorage 키도 직접 정리한다
+  if (typeof localStorage !== 'undefined') {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && ours(k)) localStorage.removeItem(k);
+    }
   }
 }

@@ -15,6 +15,7 @@ import {
   findDominantAndWeak,
   isValidSolarDate,
   mod,
+  seoulDate,
   STEMS,
   BRANCHES,
   TEN_GOD_META,
@@ -22,27 +23,27 @@ import {
 
 const TRAIT_KEYWORDS: Record<ElementKey, string[]> = {
   wood: [
-    '다정', '온화', '순애', '성장', '소년', '청춘', '학원', '선배', '후배', '봄',
+    '다정', '온화', '순애', '성장', '소년', '청춘', '학원', '선배', '후배', '봄날', '봄바람',
     '치유', '힐링', '따뜻', '배려', '호기심', '초록', '숲', '엘프', '자연', '착한',
     '헌신', '유쾌', '발랄', '소꿉친구', '첫사랑', '생명', '정령',
   ],
   fire: [
-    '집착', '열정', '직진', '화려', '도발', '불', '태양', '질투', '격정', '광기',
-    '스타', '아이돌', '배우', '연예인', '유혹', '능글', '장난', '카리스마', '적극',
+    '집착', '열정', '직진', '화려', '도발', '불꽃', '불길', '태양', '질투', '격정', '광기',
+    '톱스타', '아이돌', '연예인', '유혹', '능글', '장난', '카리스마', '적극',
     '폭군', '황제', '드래곤', '뜨거운', '로맨스', '충동', '화염',
   ],
   earth: [
-    '듬직', '묵직', '신뢰', '호위', '기사', '보호', '과묵', '안정', '성실', '헌신적',
-    '형', '오빠', '선생', '교수', '집사', '가문', '책임감', '진중', '차분', '어른',
+    '듬직', '묵직', '신뢰', '호위', '기사단', '근위기사', '보호', '과묵', '안정', '성실',
+    '큰형', '오빠', '선생', '교수', '집사', '가문', '책임감', '진중', '차분', '어른',
     '버팀목', '포용', '충성', '대지', '수호',
   ],
   metal: [
     '냉철', '차가운', '차갑', '회장', '대표', '재벌', '사장', '완벽', '결벽', '오만',
     '까칠', '츤데레', '무뚝뚝', '검사', '판사', '군인', '장교', '지휘관', '마피아',
-    '조직', '보스', '칼', '검', '무협', '규칙', '냉미남', '냉미녀', '원칙', '철벽',
+    '조직', '보스', '칼날', '검술', '무협', '규칙', '냉미남', '냉미녀', '원칙', '철벽',
   ],
   water: [
-    '신비', '비밀', '어둠', '밤', '피폐', '음침', '전략', '천재', '마법사', '마탑주',
+    '신비', '비밀', '어둠', '한밤', '밤하늘', '피폐', '음침', '전략', '천재', '마법사', '마탑주',
     '뱀파이어', '악마', '퇴폐', '몽환', '유연', '속마음', '계략', '미스테리', '추리',
     '탐정', '바다', '눈물', '고독', '은밀', '위험한', '그림자', '심연',
   ],
@@ -62,15 +63,20 @@ export function hashString(input: string): number {
 }
 
 /**
- * 자유 텍스트에서 생년월일 또는 월/일 추출 (다양한 표기 대응 + 날짜 유효성 검증)
+ * 자유 텍스트에서 생년월일 또는 월/일 추출 (한국어·영문 다양한 표기 대응 + 날짜 유효성 검증)
  */
 export function parseBirthFromText(rawText: string): ParsedBirth | undefined {
   const text = (rawText ?? '').slice(0, 4000);
   if (!text) return undefined;
 
-  // 1) YYYY년 M월 D일 / YYYY.MM.DD / YYYY-MM-DD / YYYY/MM/DD
+  const BIRTH_PREFIX = '(?:생일|출생|생년월일|탄생일|birthday|b-?day|bd)';
+
+  // 1) YYYY년 M월 D일 / YYYY.MM.DD / YYYY-MM-DD / YYYY/MM/DD (1900~2099)
   const fullMatch = text.match(
-    /(?:생일|출생|생년월일)?\s*[:|]?\s*(19\d{2}|20[0-2]\d)\s*[년.\-/]\s*(1[0-2]|0?[1-9])\s*[월.\-/]\s*(3[01]|[12]\d|0?[1-9])\s*일?/
+    new RegExp(
+      `(?:${BIRTH_PREFIX})?\\s*[:|：]?\\s*(19\\d{2}|20\\d{2})\\s*[년.\\-/]\\s*(1[0-2]|0?[1-9])\\s*[월.\\-/]\\s*(3[01]|[12]\\d|0?[1-9])\\s*일?`,
+      'i'
+    )
   );
   if (fullMatch) {
     const year = Number(fullMatch[1]);
@@ -83,7 +89,10 @@ export function parseBirthFromText(rawText: string): ParsedBirth | undefined {
 
   // 2) 생일: YY.MM.DD (2자리 연도 — 생일 키워드 필수)
   const shortYearMatch = text.match(
-    /(?:생일|출생|생년월일)\s*[:|]?\s*(\d{2})[.\-/](1[0-2]|0?[1-9])[.\-/](3[01]|[12]\d|0?[1-9])/
+    new RegExp(
+      `${BIRTH_PREFIX}\\s*[:|：]?\\s*(\\d{2})[.\\-/](1[0-2]|0?[1-9])[.\\-/](3[01]|[12]\\d|0?[1-9])`,
+      'i'
+    )
   );
   if (shortYearMatch) {
     const yy = Number(shortYearMatch[1]);
@@ -95,9 +104,12 @@ export function parseBirthFromText(rawText: string): ParsedBirth | undefined {
     }
   }
 
-  // 3) "생일: 3월 5일" / "생일 | 03.05" / "생일 12/25"
+  // 3) "생일: 3월 5일" / "Birthday: 03/05" / "B-day 12.25"
   const mdMatch = text.match(
-    /(?:생일|탄생일)\s*[:|]?\s*(1[0-2]|0?[1-9])\s*(?:월\s*|[.\-/])\s*(3[01]|[12]\d|0?[1-9])\s*일?/
+    new RegExp(
+      `${BIRTH_PREFIX}\\s*[:|：]?\\s*(1[0-2]|0?[1-9])\\s*(?:월\\s*|[.\\-/])\\s*(3[01]|[12]\\d|0?[1-9])\\s*일?`,
+      'i'
+    )
   );
   if (mdMatch) {
     const month = Number(mdMatch[1]);
@@ -107,8 +119,22 @@ export function parseBirthFromText(rawText: string): ParsedBirth | undefined {
     }
   }
 
-  // 4) "생일: 0305" (4자리 MMDD)
-  const mmddMatch = text.match(/(?:생일|탄생일)\s*[:|]?\s*(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:\b|[^0-9])/);
+  // 4) "3월 5일생" / "3월 5일 출생" (키워드 없이 뒤 접미사로 명시된 경우)
+  const suffixMdMatch = text.match(
+    /(1[0-2]|0?[1-9])\s*월\s*(3[01]|[12]\d|0?[1-9])\s*일\s*(?:생|출생)/
+  );
+  if (suffixMdMatch) {
+    const month = Number(suffixMdMatch[1]);
+    const day = Number(suffixMdMatch[2]);
+    if (isValidSolarDate(2000, month, day)) {
+      return { month, day };
+    }
+  }
+
+  // 5) "생일: 0305" / "BD: 1225" (4자리 MMDD)
+  const mmddMatch = text.match(
+    new RegExp(`${BIRTH_PREFIX}\\s*[:|：]?\\s*(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])(?:\\b|[^0-9])`, 'i')
+  );
   if (mmddMatch) {
     const month = Number(mmddMatch[1]);
     const day = Number(mmddMatch[2]);
@@ -127,7 +153,7 @@ export function parseAgeFromText(rawText: string): number | undefined {
   const text = (rawText ?? '').slice(0, 4000);
   if (!text) return undefined;
 
-  const exactMatch = text.match(/(?:나이\s*[:|]?\s*)?(\d{1,2})\s*(?:세|살)/);
+  const exactMatch = text.match(/(?:나이\s*[:|：]?\s*)?(\d{1,2})\s*(?:세(?!기)|살)/);
   if (exactMatch) {
     const age = Number(exactMatch[1]);
     if (age >= 10 && age <= 99) return age;
@@ -176,7 +202,7 @@ export function buildCharacterSaju(params: {
     plotSummary,
     character,
     override,
-    referenceYear = new Date().getFullYear(),
+    referenceYear = seoulDate().year,
     sameAgeYear,
     sameAgeYearPillar,
   } = params;
@@ -194,9 +220,19 @@ export function buildCharacterSaju(params: {
     });
   }
 
-  const combinedText = `${(plotTitle ?? '').slice(0, 200)} ${safeName} ${safeDesc} ${(plotSummary ?? '').slice(0, 1000)}`;
-  const parsedBirth = character.parsedBirth ?? parseBirthFromText(combinedText);
-  const parsedAge = character.parsedAge ?? parseAgeFromText(combinedText);
+  // 다인 플롯에서 다른 인물 정보가 섞이지 않도록 캐릭터 개인 설명을 최우선으로 보고,
+  // 개인 설명이 비어 있을 때만 플롯 제목·줄거리로 생일·나이를 보완한다.
+  const characterOwnText = `${safeName} ${safeDesc}`.trim();
+  const sharedPlotText = `${(plotTitle ?? '').slice(0, 200)} ${(plotSummary ?? '').slice(0, 1000)}`.trim();
+  const hasOwnDesc = safeDesc.trim().length > 0;
+  const parsedBirth =
+    character.parsedBirth ??
+    parseBirthFromText(characterOwnText) ??
+    (hasOwnDesc ? undefined : parseBirthFromText(sharedPlotText));
+  const parsedAge =
+    character.parsedAge ??
+    parseAgeFromText(characterOwnText) ??
+    (hasOwnDesc ? undefined : parseAgeFromText(sharedPlotText));
 
   if (parsedBirth && isValidSolarDate(parsedBirth.year ?? 2000, parsedBirth.month, parsedBirth.day)) {
     // 연도가 없으면 나이로, 나이도 없으면 사용자와 동갑으로 계산한다
@@ -229,11 +265,18 @@ export function buildCharacterSaju(params: {
   };
   const matchedKeywords: string[] = [];
 
+  // 개인 설명 키워드는 가중치 +3, 공용 플롯 줄거리 키워드는 보조 맥락(+1)으로 분리해
+  // 다인 플롯에서도 캐릭터별 고유 성향이 또렷하게 구분되도록 한다.
   (Object.keys(TRAIT_KEYWORDS) as ElementKey[]).forEach((el) => {
     for (const kw of TRAIT_KEYWORDS[el]) {
-      if (combinedText.includes(kw)) {
-        scores[el] += 2;
+      const inOwn = characterOwnText.includes(kw);
+      const inPlot = !inOwn && sharedPlotText.includes(kw);
+      if (inOwn) {
+        scores[el] += 3;
         if (!matchedKeywords.includes(kw)) matchedKeywords.push(kw);
+      } else if (inPlot) {
+        scores[el] += 1;
+        if (!hasOwnDesc && !matchedKeywords.includes(kw)) matchedKeywords.push(kw);
       }
     }
   });
@@ -249,8 +292,12 @@ export function buildCharacterSaju(params: {
   const primaryEl = sortedElements[0];
   const secondaryEl = sortedElements[1];
 
-  const yinHits = YIN_KEYWORDS.filter((k) => combinedText.includes(k)).length;
-  const yangHits = YANG_KEYWORDS.filter((k) => combinedText.includes(k)).length;
+  const yinHits =
+    YIN_KEYWORDS.filter((k) => characterOwnText.includes(k)).length * 2 +
+    YIN_KEYWORDS.filter((k) => !characterOwnText.includes(k) && sharedPlotText.includes(k)).length;
+  const yangHits =
+    YANG_KEYWORDS.filter((k) => characterOwnText.includes(k)).length * 2 +
+    YANG_KEYWORDS.filter((k) => !characterOwnText.includes(k) && sharedPlotText.includes(k)).length;
   const isYin = yinHits === yangHits ? (seed & 1) === 1 : yinHits > yangHits;
 
   // 60갑자는 천간·지지 인덱스의 홀짝이 같아야 성립한다 (갑축·갑미 같은 조합은 존재하지 않음)

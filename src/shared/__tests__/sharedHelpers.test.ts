@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { validateBirthInput } from '../birthValidation';
+import { getDefaultAdultBirth, validateBirthInput } from '../birthValidation';
 import {
   buildHistoryEntry,
   computeTieAwareRanks,
@@ -17,6 +17,22 @@ import { buildCharacterSaju } from '../../engine/traitMapper';
 import { evaluateCompatibility } from '../../engine/compatibility';
 
 const NOW = new Date(2026, 11, 22);
+
+describe('getDefaultAdultBirth', () => {
+  it('현재 한국 날짜 기준 만 19세 성년 연도의 오늘 날짜를 반환하고 윤일을 보정한다', () => {
+    expect(getDefaultAdultBirth(new Date('2026-12-22T03:00:00Z'))).toEqual({
+      year: 2007,
+      month: 12,
+      day: 22,
+    });
+    // 윤일(2024-02-29)의 19년 전(2005년)은 평년이므로 2월 28일로 보정
+    expect(getDefaultAdultBirth(new Date('2024-02-29T03:00:00Z'))).toEqual({
+      year: 2005,
+      month: 2,
+      day: 28,
+    });
+  });
+});
 
 describe('validateBirthInput', () => {
   it('올해 출생 연도를 받아들인다 (연도 상한 하드코딩 회귀 방지)', () => {

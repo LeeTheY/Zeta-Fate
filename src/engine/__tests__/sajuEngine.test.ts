@@ -226,6 +226,44 @@ describe('Compatibility (All 5x5 Element Matrix & Pair Mode) & Fate Cards', () =
       }
     }
   });
+
+  it('다인 플롯에서 다른 캐릭터 생일이나 공용 줄거리 키워드가 개인 설정을 덮어쓰지 않는다', () => {
+    const sharedPlotSummary = '황제 1995.01.01생 폭군 열정 집착 화염 드래곤이 지배하는 제국';
+    const gentleChar = buildCharacterSaju({
+      plotId: 'multi-1',
+      plotTitle: '제국의 밤',
+      plotSummary: sharedPlotSummary,
+      character: {
+        id: 'c-gentle',
+        name: '리안',
+        description: '다정하고 온화한 치유 마법사, 순애보 소꿉친구',
+      },
+      sameAgeYear: 2000,
+    });
+    // 개인 설명이 있으므로 plotSummary의 다른 캐릭터 생일(1995.01.01)을 가져오지 않는다
+    expect(gentleChar.source).toBe('trait_inferred');
+    // 개인 설명의 목(wood) 키워드(+3)가 공용 줄거리의 화(fire) 키워드(+1)보다 우선한다
+    expect(gentleChar.dayMaster.stemElement).toBe('wood');
+  });
+
+  it('캐릭터끼리 궁합 삼각관계 지시문은 오행 흐름(상생·상극·비견)에 따라 달라진다', () => {
+    // 2024-01-01 = 갑(목), 2024-01-03 = 병(화), 2024-01-07 = 경(금)
+    const wood = calculateSajuFromBirth({ year: 2024, month: 1, day: 1, hour: null });
+    const fire = calculateSajuFromBirth({ year: 2024, month: 1, day: 3, hour: null });
+    const metal = calculateSajuFromBirth({ year: 2024, month: 1, day: 7, hour: null });
+    const genPair = evaluateCompatibility(wood, fire, '캐릭터B', { selfName: '캐릭터A', isCharacterPair: true });
+    const ctrlPair = evaluateCompatibility(wood, metal, '캐릭터C', { selfName: '캐릭터A', isCharacterPair: true });
+    const samePair = evaluateCompatibility(wood, wood, '캐릭터D', { selfName: '캐릭터A', isCharacterPair: true });
+    expect(genPair.flowType).toBe('a_generates_b');
+    expect(ctrlPair.flowType).toBe('b_controls_a');
+    expect(samePair.flowType).toBe('same_element');
+    const prompts = new Set([
+      genPair.trianglePrompt?.replaceAll('캐릭터B', 'X'),
+      ctrlPair.trianglePrompt?.replaceAll('캐릭터C', 'X'),
+      samePair.trianglePrompt?.replaceAll('캐릭터D', 'X'),
+    ]);
+    expect(prompts.size).toBe(3);
+  });
 });
 
 describe('궁합 점수 분포 (v7.4 재보정 회귀)', () => {
@@ -259,5 +297,41 @@ describe('궁합 점수 분포 (v7.4 재보정 회귀)', () => {
       const sum = r.scoreBreakdown.reduce((acc, row) => acc + row.delta, 0);
       if (sum >= COMPAT_WEIGHTS.min && sum <= 99) expect(r.score).toBe(sum);
     }
+  });
+});
+
+describe('정밀 사주 확장 (지장간·신강신약·진태양시 보정·조사)', () => {
+  it('각 기둥에 지장간·지지 십신과 일간 신강/중화/신약 판정을 계산한다', () => {
+    const p = calculateSajuFromBirth({ year: 1999, month: 5, day: 15, hour: 12, minute: 30 });
+    expect(p.year.hiddenStems?.length).toBeGreaterThanOrEqual(2);
+    expect(p.month.branchTenGod?.name).toBeTruthy();
+    expect(['신강', '중화', '신약']).toContain(p.strength?.label);
+    expect(p.birthLabel).toContain('12:30');
+  });
+
+  it('서울 진태양시 보정(−32분)은 23:15 출생을 당일 해시로 보정한다', () => {
+    const standard = calculateSajuFromBirth({ year: 2024, month: 12, day: 6, hour: 23, minute: 15 });
+    const solar = calculateSajuFromBirth({
+      year: 2024,
+      month: 12,
+      day: 6,
+      hour: 23,
+      minute: 15,
+      solarTimeCorrection: true,
+    });
+    expect(standard.hour?.branch).toBe('자');
+    expect(solar.hour?.branch).toBe('해');
+    expect(solar.day.label).not.toBe(standard.day.label);
+  });
+
+  it('숫자 ㄹ 받침(1로)과 영문 자음 끝이름(Leon은) 조사를 자연스럽게 붙인다', () => {
+    expect(josa('1', '으로/로')).toBe('1로');
+    expect(josa('7', '으로/로')).toBe('7로');
+    expect(josa('Leon', '은/는')).toBe('Leon은');
+    expect(josa('Kevin', '이/가')).toBe('Kevin이');
+    expect(parseAgeFromText('20세기 초 배경의 제국')).toBeUndefined();
+    expect(parseBirthFromText('3월 5일생 · 순애 선배')).toEqual({ month: 3, day: 5 });
+    expect(parseBirthFromText('Birthday: 12/25')).toEqual({ month: 12, day: 25 });
+    expect(parseBirthFromText('2035.07.14')).toEqual({ year: 2035, month: 7, day: 14 });
   });
 });
