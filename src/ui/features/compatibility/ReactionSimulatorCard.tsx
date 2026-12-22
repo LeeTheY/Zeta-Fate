@@ -1,13 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Quote } from 'lucide-react';
-import type { ElementKey } from '../../shared/types';
+import type { ElementKey } from '../../../shared/types';
 import {
   APPROACH_OPTIONS,
   simulateCharacterReaction,
   type ApproachKey,
-} from '../../engine/reactionSimulator';
-import { ApproachEmblem } from './SajuIcons';
-import { CopyButton, Panel, SectionTitle, useRadioGroup } from './ui';
+} from '../../../engine/reactionSimulator';
+import { ApproachEmblem } from '../../components/SajuIcons';
+import { CopyButton, Panel, SectionTitle, useRadioGroup } from '../../components/ui';
 
 interface Props {
   characterName: string;

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import type { ElementFlowType, ElementKey, SajuProfile } from '../../shared/types';
-import { ELEMENT_META, ELEMENT_ORDER } from '../../engine/manse';
-import { ElementEmblem } from './SajuIcons';
-import { Segmented, SectionTitle } from './ui';
+import type { ElementFlowType, ElementKey, SajuProfile } from '../../../shared/types';
+import { ELEMENT_META, ELEMENT_ORDER } from '../../../engine/manse';
+import { ElementEmblem } from '../../components/SajuIcons';
+import { Segmented, SectionTitle } from '../../components/ui';
 
 interface Props {
   selfName: string;
@@ -160,30 +160,44 @@ export const FiveElementsPentagon: React.FC<Props> = ({
             {/* 외곽 얇은 원형 가이드 */}
             <circle cx="130" cy="120" r="88" fill="none" style={{ stroke: 'var(--color-line)' }} strokeWidth="1" />
 
-            {/* 선택한 오행 -> 돕는(상생) 화살표 */}
-            <line
-              x1={NODE_COORDS[focusedEl].x}
-              y1={NODE_COORDS[focusedEl].y}
-              x2={NODE_COORDS[generatesTarget].x}
-              y2={NODE_COORDS[generatesTarget].y}
-              style={{ stroke: 'var(--color-success)' }}
-              strokeWidth="1.75"
-              strokeOpacity="0.85"
-              markerEnd="url(#gen-arrow)"
-            />
+            {/* 선택한 오행 -> 돕는(상생) 화살표 (노드 반지름만큼 끝점을 줄여 화살촉이 가려지지 않게) */}
+            {(() => {
+              const shorten = (from: { x: number; y: number }, to: { x: number; y: number }, padEnd: number) => {
+                const dx = to.x - from.x;
+                const dy = to.y - from.y;
+                const len = Math.hypot(dx, dy) || 1;
+                return { x2: to.x - (dx / len) * padEnd, y2: to.y - (dy / len) * padEnd };
+              };
+              const genEnd = shorten(NODE_COORDS[focusedEl], NODE_COORDS[generatesTarget], 21);
+              const ctrlEnd = shorten(NODE_COORDS[focusedEl], NODE_COORDS[controlsTarget], 21);
+              return (
+                <>
+                  <line
+                    x1={NODE_COORDS[focusedEl].x}
+                    y1={NODE_COORDS[focusedEl].y}
+                    x2={genEnd.x2}
+                    y2={genEnd.y2}
+                    style={{ stroke: 'var(--color-success)' }}
+                    strokeWidth="1.75"
+                    strokeOpacity="0.85"
+                    markerEnd="url(#gen-arrow)"
+                  />
 
-            {/* 선택한 오행 -> 긴장(상극) 점선 화살표 */}
-            <line
-              x1={NODE_COORDS[focusedEl].x}
-              y1={NODE_COORDS[focusedEl].y}
-              x2={NODE_COORDS[controlsTarget].x}
-              y2={NODE_COORDS[controlsTarget].y}
-              style={{ stroke: 'var(--color-danger)' }}
-              strokeWidth="1.5"
-              strokeDasharray="4 4"
-              strokeOpacity="0.75"
-              markerEnd="url(#ctrl-arrow)"
-            />
+                  {/* 선택한 오행 -> 긴장(상극) 점선 화살표 */}
+                  <line
+                    x1={NODE_COORDS[focusedEl].x}
+                    y1={NODE_COORDS[focusedEl].y}
+                    x2={ctrlEnd.x2}
+                    y2={ctrlEnd.y2}
+                    style={{ stroke: 'var(--color-danger)' }}
+                    strokeWidth="1.5"
+                    strokeDasharray="4 4"
+                    strokeOpacity="0.75"
+                    markerEnd="url(#ctrl-arrow)"
+                  />
+                </>
+              );
+            })()}
 
             {ELEMENT_ORDER.map((el) => {
               const { x, y } = NODE_COORDS[el];

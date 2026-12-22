@@ -1,0 +1,90 @@
+/* 위젯 전용 인터랙션·특수 이펙트 (접기/펼치기 · 스포트라이트 틸트 · 3D 카드 플립 · 휠 피커) */
+
+/* 접기/펼치기: grid-template-rows 0fr → 1fr 로 높이를 부드럽게 전환 */
+.collapse-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.32s var(--ease-out-expo), opacity 0.24s ease;
+  opacity: 0;
+}
+.collapse-grid[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.collapse-grid > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 대표 카드: 커서 위치(--mx/--my)와 기울기(--rx/--ry)를 JS가 CSS 변수로만 갱신 (리렌더 없음) */
+.spotlight-card {
+  --mx: 50%;
+  --my: 30%;
+  --rx: 0deg;
+  --ry: 0deg;
+  --glow: var(--color-primary);
+  transform: perspective(1100px) rotateX(var(--rx)) rotateY(var(--ry));
+  transition:
+    transform 0.55s var(--ease-out-expo),
+    border-color 0.25s ease,
+    box-shadow 0.35s ease;
+  border-color: var(--color-line);
+}
+.spotlight-card[data-hover='true'] {
+  transition:
+    transform 0.22s ease-out,
+    border-color 0.3s ease,
+    box-shadow 0.38s ease;
+  border-color: color-mix(in srgb, var(--glow) 30%, transparent);
+  box-shadow:
+    0 16px 36px -20px rgb(0 0 0 / 0.72),
+    0 0 28px -16px color-mix(in srgb, var(--glow) 28%, transparent);
+}
+.spotlight-card .tilt-spotlight {
+  opacity: 0;
+  transition: opacity 0.42s ease;
+  background: radial-gradient(
+    320px circle at var(--mx) var(--my),
+    color-mix(in srgb, var(--glow) 11%, transparent) 0%,
+    rgb(196 181 253 / 0.06) 36%,
+    transparent 72%
+  );
+}
+.spotlight-card[data-hover='true'] .tilt-spotlight {
+  opacity: 1;
+}
+
+/* 3D 시크릿 이벤트 카드 플립 */
+.fate-card-scene {
+  perspective: 1100px;
+}
+.fate-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.72s cubic-bezier(0.22, 1.12, 0.36, 1);
+}
+.fate-card-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+.fate-card-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.fate-card-back {
+  transform: rotateY(180deg);
+}
+
+/* 생년월일 다이얼: 스크롤바 숨김 + 위아래 끝을 흐리게 */
+.wheel-scroll::-webkit-scrollbar {
+  display: none;
+}
+.wheel-scroll {
+  mask-image: linear-gradient(to bottom, transparent 0, #000 30%, #000 70%, transparent 100%);
+}
+.wheel-picker:focus-within {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 35%, transparent);
+}

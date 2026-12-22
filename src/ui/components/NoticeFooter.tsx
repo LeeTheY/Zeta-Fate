@@ -49,7 +49,7 @@ export const NoticeFooter: React.FC<{ onClearAll: () => Promise<void> }> = ({ on
                 </p>
                 <ul className="mt-1 space-y-1">
                   {section.items.map((item) => (
-                    <li key={item} className="flex gap-1.5 text-[11px] leading-relaxed text-fg-3">
+                    <li key={item} className="flex gap-1.5 text-micro leading-relaxed text-fg-3">
                       <span aria-hidden="true" className="text-fg-4">
                         ·
                       </span>

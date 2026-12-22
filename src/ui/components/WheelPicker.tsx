@@ -101,7 +101,9 @@ export const WheelPicker: React.FC<Props> = ({
   };
   // 네이티브 리스너(휠)에서 최신 step을 부르기 위한 참조
   const stepRef = useRef(step);
-  stepRef.current = step;
+  useEffect(() => {
+    stepRef.current = step;
+  });
 
   // 휠: 한 번 굴릴 때마다 정확히 한 칸. 터치패드처럼 잘게 오는 입력은 모아서 한 칸으로 친다
   useEffect(() => {
@@ -129,6 +131,8 @@ export const WheelPicker: React.FC<Props> = ({
 
   // 마우스로 끌어서 돌리기 (터치는 브라우저 기본 스크롤을 그대로 쓴다)
   const drag = useRef<{ startY: number; startTop: number; moved: boolean; pointerId: number } | null>(null);
+  /** 드래그 직후 브라우저가 발생시키는 합성 click을 무시해 값이 튀는 것을 막는다 */
+  const justDragged = useRef(false);
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'mouse' || e.button !== 0) return;
     drag.current = { startY: e.clientY, startTop: e.currentTarget.scrollTop, moved: false, pointerId: e.pointerId };
@@ -154,6 +158,10 @@ export const WheelPicker: React.FC<Props> = ({
     const el = ref.current;
     drag.current = null;
     if (!d?.moved || !el) return;
+    justDragged.current = true;
+    window.setTimeout(() => {
+      justDragged.current = false;
+    }, 0);
     if (el.hasPointerCapture(d.pointerId)) el.releasePointerCapture(d.pointerId);
     el.style.scrollSnapType = 'y mandatory';
     programmatic.current = false;
@@ -223,6 +231,7 @@ export const WheelPicker: React.FC<Props> = ({
             <div
               key={o.value}
               onClick={() => {
+                if (justDragged.current) return;
                 const idx = commit(i);
                 target.current = idx;
                 scrollToIndex(idx, true);
