@@ -2,7 +2,7 @@ import type { ElementKey } from '../shared/types';
 import { josa } from '../shared/korean';
 import { ELEMENT_META } from './manse';
 import { APPROACH_OPTIONS, simulateCharacterReaction, type ApproachKey } from './reactionSimulator';
-import { CUE_LABEL, cueTip, detectCue, pickNextLines, type PartnerCue } from './coachLines';
+import { CUE_LABEL, cueTip, detectCue, pickNextLines, type PartnerCue, type SpeechRegister } from './coachLines';
 
 /**
  * 대화 코칭 (v7.5).
@@ -63,11 +63,22 @@ interface Header {
 function nameHeader(line: string, roster: Array<{ speaker: Speaker; name: string }>): Header | null {
   for (const { speaker, name } of roster) {
     if (!name) continue;
-    if (line === name) return { speaker, name, rest: '' };
-    const m = line.match(new RegExp(`^${escapeRegExp(name)}\\s*[:：]\\s*(.*)$`));
+    const esc = escapeRegExp(name);
+    if (line === name || line === `[${name}]`) return { speaker, name, rest: '' };
+    const m = line.match(new RegExp(`^(?:\\[${esc}\\]|${esc}(?:\\s*\\([^)]{1,16}\\))?)\\s*[:：]\\s*(.*)$`));
     if (m) return { speaker, name, rest: m[1] };
   }
   return null;
+}
+
+/** 대화 속 대사 어미로 존댓말/반말을 추정한다 (내 말 우선, 내 말이 없으면 캐릭터 말 기준) */
+export function detectRegister(myTexts: string[], partnerTexts: string[] = []): SpeechRegister {
+  const source = (myTexts.length ? myTexts : partnerTexts).join('\n');
+  // 지문(*...*)을 빼고 실제 대사 위주로 판단
+  const speech = source.replace(/\*[^*]*\*/g, ' ');
+  const politeHits = (speech.match(/(요|습니다|습니까|세요|시죠|네요|예요|이에요|할게요|줄래요|거예요)(?=[.!?"”'\s]|$)/g) ?? []).length;
+  const casualHits = (speech.match(/(거야|할게|줄게|잖아|거든|어때|먹었어|괜찮아|미안해|고마워|있어|없어|그래|맞아|아니야|해 봐|알았어|뭐해|어디야)(?=[.!?"”'\s]|$)/g) ?? []).length;
+  return casualHits > politeHits ? 'casual' : 'polite';
 }
 
 /** 문장 끝 '-다'의 시제를 센다: 제타 사용자 입력 지문은 현재형(받아친다·꺼낸다), 캐릭터 지문은 과거형(웃었다·말했다) */
@@ -277,7 +288,7 @@ export function classifyApproach(text: string, names: string[] = []): ApproachKe
 
 const APPROACH_TIE_ORDER: ApproachKey[] = ['pushpull', 'deep', 'direct', 'warm'];
 
-const WARM_SIGNALS = /웃(었|는|으며|음)|미소|붉어|빨개|다가(왔|온|가)|부드럽|쑥스|설레|손을 잡|안아|따뜻하게|고개를 끄덕|반짝|기대감|꼬리가 (살랑|흔들)|진심이 섞인/g;
+const WARM_SIGNALS = /(?<!비|코|헛|쓴)웃(었|는|으며|음)|미소|붉어|빨개|다가(왔|온|가)|부드럽|쑥스|설레|손을 잡|안아|따뜻하게|고개를 끄덕|반짝|기대감|꼬리가 (살랑|흔들)|진심이 섞인/g;
 const COLD_SIGNALS = /차갑|한숨(?! ?돌)|외면|(?<!무시)무시(?!무시)|굳은|굳어|돌아서|돌아섰|짜증|싸늘|노려|날카|거리를 두|밀어내|혀를 차|귀찮|냉랭/g;
 const countHits = (text: string, re: RegExp) => text.match(re)?.length ?? 0;
 
@@ -310,6 +321,9 @@ export interface ChatCoachReport {
   /** 같은 방의 다른 캐릭터 말 수와, 마지막으로 말한 캐릭터가 다른 캐릭터일 때 그 이름 */
   otherTurns: number;
   lastSpeakerOther?: string;
+  /** 감지된 말투(존댓말/반말)와 현재 적용된 말투 */
+  detectedRegister: SpeechRegister;
+  register: SpeechRegister;
   tooShort: boolean;
 }
 
@@ -323,7 +337,7 @@ const pct = (n: number) => Math.round(n * 100);
 
 export function coachChat(
   turns: ChatTurn[],
-  ctx: { partnerName: string; partnerElement: ElementKey; otherNames?: string[] }
+  ctx: { partnerName: string; partnerElement: ElementKey; otherNames?: string[]; register?: SpeechRegister }
 ): ChatCoachReport {
   const name = ctx.partnerName.trim() || '상대';
   const names = [name, ...(ctx.otherNames ?? [])];
@@ -436,21 +450,27 @@ export function coachChat(
   } else if (mine.length >= 3 && questionRate === 0) {
     tips.push({
       title: '질문 하나로 틈을 주세요',
-      body: `아직 질문이 없어요. "${name} 씨는 어땠어요?"처럼 짧게 물으면 속마음을 꺼낼 틈이 생겨요.`,
+      body: `아직 질문이 없어요. "당신은 어땠어요?"처럼 짧게 물으면 ${josa(name, '이/가')} 속마음을 꺼낼 틈이 생겨요.`,
     });
   } else if (questionRate >= 0.2 && questionRate <= 0.5 && mine.length >= 3) {
     strengths.push('질문과 내 이야기의 균형이 좋아요.');
   }
 
   const tooShort = mine.length < 2 || theirs.length < 1;
+  const detectedRegister = detectRegister(
+    mine.map((t) => t.text),
+    theirs.map((t) => t.text)
+  );
+  const register: SpeechRegister = ctx.register ?? detectedRegister;
 
   // 7. 캐릭터의 마지막 답이 어떤 순간인지 → 조언 맨 앞에, 다음 대사도 그 순간에 맞춘다
+  // 첫 인사만 있는 경우(mine 0턴, partner 1턴 이상)에도 첫 답장 가이드를 제공한다
   const lastPartner = theirs[theirs.length - 1];
   const lastPartnerCue = detectCue(lastPartner?.text);
   const cueAdvice = cueTip(lastPartnerCue, name);
   // 식은 분위기 조언과 같은 말이면 겹쳐 싣지 않는다
   const duplicateOfMood = lastPartnerCue === 'cold' && mood.label === '식었어요';
-  if (cueAdvice && !duplicateOfMood && !tooShortFor(mine, theirs)) tips.unshift(cueAdvice);
+  if (cueAdvice && !duplicateOfMood && theirs.length >= 1) tips.unshift(cueAdvice);
 
   const nextLineApproach = target;
   const nextLines = pickNextLines({
@@ -460,17 +480,22 @@ export function coachChat(
     lastPartnerText: lastPartner?.text ?? '',
     myTexts: mine.map((t) => t.text),
     elementLine: outcomeOf(target).suggestedLine,
+    partnerElement: ctx.partnerElement,
+    register,
   });
   const nextLine = nextLines[0] ?? outcomeOf(target).suggestedLine;
   const lastNonMe = [...turns].reverse().find((t) => t.speaker !== 'me');
 
-  const headline = tooShort
-    ? '대화가 짧아서 대략적으로만 봤어요'
-    : mood.label === '식었어요'
-      ? `${name}의 반응이 식었어요, 한 박자 쉬어 갈 때예요`
-      : myMainApproach === target
-        ? '흐름 좋아요! 지금 태도 그대로 밀고 가세요'
-        : `'${labelOf(target)}' 쪽으로 틀면 반응이 커져요`;
+  const headline =
+    mine.length === 0 && theirs.length >= 1
+      ? `${name}의 첫 마디에 '${labelOf(target)}' 톤으로 답해 보세요`
+      : tooShort
+        ? '대화가 짧아서 대략적으로만 봤어요'
+        : mood.label === '식었어요'
+          ? `${name}의 반응이 식었어요, 한 박자 쉬어 갈 때예요`
+          : myMainApproach === target
+            ? '흐름 좋아요! 지금 태도 그대로 밀고 가세요'
+            : `'${labelOf(target)}' 쪽으로 틀면 반응이 커져요`;
 
   return {
     myTurns: mine.length,
@@ -492,10 +517,8 @@ export function coachChat(
     lastPartnerCueLabel: CUE_LABEL[lastPartnerCue],
     otherTurns: others.length,
     lastSpeakerOther: lastNonMe?.speaker === 'other' ? lastNonMe.name : undefined,
+    detectedRegister,
+    register,
     tooShort,
   };
-}
-
-function tooShortFor(mine: ChatTurn[], theirs: ChatTurn[]) {
-  return mine.length < 1 || theirs.length < 1;
 }

@@ -34,6 +34,10 @@ export interface Pillar {
   label: string;
   dayMasterLabel: string;
   tenGod?: TenGodInfo;
+  /** 지지 본기 기준 십신 */
+  branchTenGod?: TenGodInfo;
+  /** 지지 속 숨은 천간(지장간: 여기·중기·본기 순) */
+  hiddenStems?: string[];
 }
 
 export type SajuSource = 'user_birth' | 'profile_birth' | 'trait_inferred' | 'user_override';
@@ -57,6 +61,13 @@ export interface SajuProfile {
   birthLabel?: string;
   /** 시간 없이 절입 당일 출생: 시간에 따라 기둥이 바뀔 수 있다는 안내 */
   solarTermNotice?: string;
+  /** 일간 신강·중화·신약 판정 (월지 득령 + 지지·천간 세력 기반) */
+  strength?: {
+    label: '신강' | '중화' | '신약';
+    score: number;
+    seasonSupport: boolean;
+    summary: string;
+  };
 }
 
 export interface UserBirthInput {
@@ -65,6 +76,10 @@ export interface UserBirthInput {
   month: number;
   day: number;
   hour: number | null;
+  /** 선택적 출생 분 (0~59, 정확한 시각 입력 시 절입·자시 경계 정밀도 향상) */
+  minute?: number;
+  /** 한국 서울 경도(동경 127°) 기준 진태양시 보정(−32분) 적용 여부 */
+  solarTimeCorrection?: boolean;
 }
 
 export interface ParsedBirth {

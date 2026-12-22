@@ -18,9 +18,6 @@ export const ELEMENT_META: Record<
     hanja: string;
     plainName: string;
     color: string;
-    bgClass: string;
-    textClass: string;
-    borderClass: string;
     trait: string;
     archetype: string;
     detailDesc: string;
@@ -35,9 +32,6 @@ export const ELEMENT_META: Record<
     hanja: '木',
     plainName: '다정 · 성장형',
     color: '#34D399',
-    bgClass: 'bg-[#34D399]/10',
-    textClass: 'text-[#34D399]',
-    borderClass: 'border-[#34D399]/25',
     trait: '다정함·호기심·추진력',
     archetype: '다정한 시작을 여는 사람',
     detailDesc: '처음 보는 사람에게도 먼저 말을 걸고 분위기를 편하게 풀어주는 성향이에요.',
@@ -51,9 +45,6 @@ export const ELEMENT_META: Record<
     hanja: '火',
     plainName: '솔직 · 직진형',
     color: '#FB7185',
-    bgClass: 'bg-[#FB7185]/10',
-    textClass: 'text-[#FB7185]',
-    borderClass: 'border-[#FB7185]/25',
     trait: '직진·열정·확실한 호불호',
     archetype: '좋으면 숨기지 못하는 직진파',
     detailDesc: '마음이 가면 표정부터 티가 나고, 애매하게 재는 것보다 확실한 표현을 좋아해요.',
@@ -67,9 +58,6 @@ export const ELEMENT_META: Record<
     hanja: '土',
     plainName: '안정 · 포용형',
     color: '#FBBF24',
-    bgClass: 'bg-[#FBBF24]/10',
-    textClass: 'text-[#FBBF24]',
-    borderClass: 'border-[#FBBF24]/25',
     trait: '신뢰·포용·느긋한 중심',
     archetype: '끝까지 내 편이 되어주는 버팀목',
     detailDesc: '쉽게 흔들리지 않고 한 번 내 사람이라 생각하면 묵묵히 끝까지 챙기는 성향이에요.',
@@ -83,9 +71,6 @@ export const ELEMENT_META: Record<
     hanja: '金',
     plainName: '냉철 · 원칙형',
     color: '#CBD5E1',
-    bgClass: 'bg-[#CBD5E1]/10',
-    textClass: 'text-[#E2E8F0]',
-    borderClass: 'border-[#CBD5E1]/25',
     trait: '결단·원칙·절제된 다정함',
     archetype: '차갑지만 내 사람에겐 약한 원칙파',
     detailDesc: '겉으로는 선이 분명하고 빈틈없어 보이지만, 인정한 상대에게는 누구보다 진심이에요.',
@@ -99,9 +84,6 @@ export const ELEMENT_META: Record<
     hanja: '水',
     plainName: '섬세 · 심연형',
     color: '#38BDF8',
-    bgClass: 'bg-[#38BDF8]/10',
-    textClass: 'text-[#38BDF8]',
-    borderClass: 'border-[#38BDF8]/25',
     trait: '통찰·신비·깊은 속마음',
     archetype: '말하지 않은 감정까지 읽는 관찰자',
     detailDesc: '겉으로는 유연하고 조용해 보여도 속으로는 상대의 사소한 변화까지 다 읽고 있어요.',
@@ -239,6 +221,24 @@ export const BRANCHES: BranchInfo[] = [
   { ko: '해', hanja: '亥', element: 'water', yinYang: 'yin', animal: '돼지' },
 ];
 
+/** 12지지 지장간(地藏干: 여기·중기·본기 순, 마지막 글자가 본기) */
+export const HIDDEN_STEMS: Record<string, string[]> = {
+  자: ['임', '계'],
+  축: ['계', '신', '기'],
+  인: ['무', '병', '갑'],
+  묘: ['갑', '을'],
+  진: ['을', '계', '무'],
+  사: ['무', '경', '병'],
+  오: ['병', '기', '정'],
+  미: ['정', '을', '기'],
+  신: ['무', '임', '경'],
+  유: ['경', '신'],
+  술: ['신', '정', '무'],
+  해: ['무', '갑', '임'],
+};
+
+const STEM_BY_KO = new Map(STEMS.map((s) => [s.ko, s]));
+
 export function mod(n: number, m: number): number {
   if (!Number.isFinite(n) || !Number.isFinite(m) || m === 0) return 0;
   return ((n % m) + m) % m;
@@ -281,10 +281,65 @@ export function buildPillar(stemIdx: number, branchIdx: number): Pillar {
 }
 
 export function attachTenGods(dayMaster: Pillar, pillar: Pillar): Pillar {
+  const hidden = HIDDEN_STEMS[pillar.branch] ?? [];
+  const mainHiddenStem = STEM_BY_KO.get(hidden[hidden.length - 1] ?? '');
+  const branchTenGod = mainHiddenStem
+    ? calculateTenGod(dayMaster, { stemElement: mainHiddenStem.element, yinYang: mainHiddenStem.yinYang })
+    : undefined;
   return {
     ...pillar,
     tenGod: calculateTenGod(dayMaster, pillar),
+    branchTenGod,
+    hiddenStems: hidden,
   };
+}
+
+/**
+ * 일간 신강·중화·신약 판정 (월지 득령 + 일지 득지 + 원국 비겁/인성 세력 합산).
+ * - 비겁(나와 같은 오행)·인성(나를 생하는 오행)은 일간을 돕는 기운, 나머지는 설기/극하는 기운.
+ * - 월지(계절) 본기에 가장 큰 비중(±3), 일지 본기(±2), 나머지 천간·지지(±1).
+ */
+export function evaluateStrength(
+  dayMaster: Pillar,
+  pillars: { year: Pillar; month: Pillar; day: Pillar; hour?: Pillar }
+): NonNullable<SajuProfile['strength']> {
+  const isSupport = (el: ElementKey): boolean => {
+    const meIdx = ELEMENT_ORDER.indexOf(dayMaster.stemElement);
+    const targetIdx = ELEMENT_ORDER.indexOf(el);
+    const diff = mod(targetIdx - meIdx, 5);
+    return diff === 0 || diff === 4; // 비겁(0) 또는 인성(4)
+  };
+  const mainEl = (branch: string): ElementKey => {
+    const hidden = HIDDEN_STEMS[branch] ?? [];
+    const stem = STEM_BY_KO.get(hidden[hidden.length - 1] ?? '');
+    return stem?.element ?? dayMaster.stemElement;
+  };
+
+  let score = 0;
+  const seasonSupport = isSupport(mainEl(pillars.month.branch));
+  score += seasonSupport ? 3 : -3;
+  score += isSupport(mainEl(pillars.day.branch)) ? 2 : -2;
+
+  const others = [pillars.year, pillars.month, ...(pillars.hour ? [pillars.hour] : [])];
+  for (const p of others) {
+    score += isSupport(p.stemElement) ? 1 : -1;
+  }
+  score += isSupport(mainEl(pillars.year.branch)) ? 1 : -1;
+  if (pillars.hour) {
+    score += isSupport(mainEl(pillars.hour.branch)) ? 1 : -1;
+  }
+
+  const label: '신강' | '중화' | '신약' = score >= 2 ? '신강' : score <= -2 ? '신약' : '중화';
+  const summary =
+    label === '신강'
+      ? seasonSupport
+        ? '계절의 기운을 받아 주관과 추진력이 단단한 편이에요.'
+        : '원국에 나를 돕는 기운이 많아 자기 페이스가 뚜렷해요.'
+      : label === '신약'
+        ? '주변 흐름에 섬세하게 반응하고, 나를 받쳐 주는 상대와 시너지가 커요.'
+        : '밀어붙이는 힘과 받아들이는 여유가 균형 잡힌 편이에요.';
+
+  return { label, score, seasonSupport, summary };
 }
 
 function sanitizeDateArgs(year: number, month: number, day: number): [number, number, number] {
@@ -329,8 +384,15 @@ export interface BirthMoment {
   std: { year: number; month: number; day: number; hour: number; minute: number };
 }
 
-/** 한국 시계 시각 → 출생 순간. 시간을 모르면 정오로 가정한다. */
-export function toBirthMoment(year: number, month: number, day: number, hour = 12, minute = 0): BirthMoment {
+/** 한국 시계 시각 → 출생 순간. 시간을 모르면 정오로 가정한다. solarTimeCorrection=true이면 서울 경도(−32분)를 시주/일주 표준시에 반영한다. */
+export function toBirthMoment(
+  year: number,
+  month: number,
+  day: number,
+  hour = 12,
+  minute = 0,
+  solarTimeCorrection = false
+): BirthMoment {
   const [y, m, d] = sanitizeDateArgs(year, month, day);
   const h = Number.isFinite(hour) ? Math.max(0, Math.min(23, Math.trunc(hour))) : 12;
   const mi = Number.isFinite(minute) ? Math.max(0, Math.min(59, Math.trunc(minute))) : 0;
@@ -339,7 +401,8 @@ export function toBirthMoment(year: number, month: number, day: number, hour = 1
   let utcMs = wallMs - 540 * MINUTE;
   for (let i = 0; i < 2; i++) utcMs = wallMs - seoulOffsetMinutes(utcMs) * MINUTE;
   const stdOffset = seoulOffsetMinutes(Date.UTC(y, 0, 15, 3));
-  const std = new Date(utcMs + stdOffset * MINUTE);
+  const longitudeShift = solarTimeCorrection ? -32 : 0;
+  const std = new Date(utcMs + (stdOffset + longitudeShift) * MINUTE);
   return {
     utcMs,
     std: {
@@ -376,7 +439,8 @@ function lastTermBefore(utcMs: number, year: number): { year: number; index: num
 export function solarTermOnDate(year: number, month: number, day: number): string | null {
   const [y, m, d] = sanitizeDateArgs(year, month, day);
   for (let i = 0; i < 12; i++) {
-    const t = new Date(solarTermUtc(y, i) + 540 * MINUTE);
+    const utc = solarTermUtc(y, i);
+    const t = new Date(utc + seoulOffsetMinutes(utc) * MINUTE);
     if (t.getUTCMonth() + 1 === m && t.getUTCDate() === d) return SOLAR_TERM_NAMES[i];
   }
   return null;
@@ -475,13 +539,31 @@ export function calculateSajuFromBirth(params: {
   hour?: number | null;
   /** 분 (선택, 절입·자시 경계 정밀도용) */
   minute?: number;
+  /** 서울 경도(동경 127°) 진태양시 보정(−32분) 적용 여부 */
+  solarTimeCorrection?: boolean;
   source?: SajuSource;
   birthLabel?: string;
 }): SajuProfile {
-  const { year, month, day, hour = null, minute = 0, source = 'user_birth', birthLabel } = params;
+  const {
+    year,
+    month,
+    day,
+    hour = null,
+    minute = 0,
+    solarTimeCorrection = false,
+    source = 'user_birth',
+    birthLabel,
+  } = params;
   const [y, m, d] = sanitizeDateArgs(year, month, day);
   const hasHour = hour !== null && hour !== undefined && Number.isFinite(hour);
-  const moment = toBirthMoment(y, m, d, hasHour ? (hour as number) : 12, hasHour ? minute : 0);
+  const moment = toBirthMoment(
+    y,
+    m,
+    d,
+    hasHour ? (hour as number) : 12,
+    hasHour ? minute : 0,
+    hasHour && solarTimeCorrection
+  );
   const { std } = moment;
   // 일주: 표준시 날짜 기준, 23시대는 다음 날 일주 (자시부터 새 날 — 국내 만세력 기본값)
   const dayDate = new Date(Date.UTC(std.year, std.month - 1, std.day + (hasHour && std.hour >= 23 ? 1 : 0)));
@@ -490,16 +572,22 @@ export function calculateSajuFromBirth(params: {
   const clockMinute = hasHour ? minute : 0;
   const yearP = attachTenGods(dayRaw, getYearPillar(y, m, d, clockHour, clockMinute));
   const monthP = attachTenGods(dayRaw, getMonthPillar(y, m, d, clockHour, clockMinute));
-  const dayP: Pillar = { ...dayRaw, tenGod: TEN_GOD_META.bigyeon };
+  const dayWithHidden = attachTenGods(dayRaw, dayRaw);
+  const dayP: Pillar = { ...dayWithHidden, tenGod: TEN_GOD_META.bigyeon };
   const hourP = hasHour ? attachTenGods(dayRaw, getHourPillar(dayRaw, std.hour)) : undefined;
   const termDay = hasHour ? null : solarTermOnDate(y, m, d);
 
   const pillars = hourP ? [yearP, monthP, dayP, hourP] : [yearP, monthP, dayP];
   const elementCounts = countElements(pillars);
   const { dominant, weak } = findDominantAndWeak(elementCounts, dayP.stemElement);
+  const strength = evaluateStrength(dayP, { year: yearP, month: monthP, day: dayP, hour: hourP });
   const stemInfo = STEMS.find((s) => s.ko === dayP.stem) ?? STEMS[0];
   const dayMeta = ELEMENT_META[dayP.stemElement];
   const domMeta = ELEMENT_META[dominant];
+  const timeSuffix =
+    hourP && hour !== null
+      ? ` ${String(mod(Math.trunc(hour), 24)).padStart(2, '0')}:${String(Math.max(0, Math.min(59, Math.trunc(minute)))).padStart(2, '0')}${solarTimeCorrection ? ' (진태양시)' : ''}`
+      : '';
 
   return {
     year: yearP,
@@ -510,6 +598,7 @@ export function calculateSajuFromBirth(params: {
     elementCounts,
     dominantElement: dominant,
     weakElement: weak,
+    strength,
     archetypeTitle: `${stemInfo.title} · ${domMeta.archetype}`,
     summary: `${stemInfo.title} 성향을 타고났어요. ${domMeta.detailDesc}`,
     personalityTags: dayMeta.tags,
@@ -519,11 +608,7 @@ export function calculateSajuFromBirth(params: {
     solarTermNotice: termDay
       ? `${termDay} 당일 출생이라 태어난 시간에 따라 ${termDay === '입춘' ? '년주·월주' : '월주'}가 달라질 수 있어요. 시간을 입력하면 정확해져요.`
       : undefined,
-    birthLabel:
-      birthLabel ??
-      `${y}.${String(m).padStart(2, '0')}.${String(d).padStart(2, '0')}${
-        hourP && hour !== null ? ` ${String(mod(Math.trunc(hour), 24)).padStart(2, '0')}시` : ''
-      }`,
+    birthLabel: birthLabel ?? `${y}.${String(m).padStart(2, '0')}.${String(d).padStart(2, '0')}${timeSuffix}`,
   };
 }
 

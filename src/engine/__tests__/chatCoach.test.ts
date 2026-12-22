@@ -91,4 +91,24 @@ describe('coachChat', () => {
       expect(r.bestApproach).toBe(top.approach);
     }
   });
+
+  it('반말 대화를 자동 감지하고, [이름] 형식 및 캐릭터 첫 마디(1턴)도 코칭한다', () => {
+    const casualRaw = `[이안]\n*장난기 어린 눈빛으로 다가온다.* "또 다른 사람 얘기만 하네? 감당할 수 있겠어?"\n\n[나]\n*피식 웃으며 시선을 맞춘다.* "질투하는 거야? 괜찮아, 난 너밖에 없어."`;
+    const casualTurns = splitChatLog(casualRaw, { partnerName: '이안' });
+    expect(casualTurns.map((t) => t.speaker)).toEqual(['partner', 'me']);
+    const casualReport = coachChat(casualTurns, { partnerName: '이안', partnerElement: 'fire' });
+    expect(casualReport.detectedRegister).toBe('casual');
+    expect(casualReport.register).toBe('casual');
+    expect(casualReport.nextLine).not.toMatch(/요[.!?]?"$/);
+
+    // 첫 인사 1턴만 붙여넣어도 첫 답장 가이드를 준다
+    const openerTurns = splitChatLog(`루시안 (마탑주): *의미심장하게 웃는다.* "이 밤에 날 찾아온 이유가 뭐지?"`, {
+      partnerName: '루시안',
+    });
+    const openerReport = coachChat(openerTurns, { partnerName: '루시안', partnerElement: 'water' });
+    expect(openerReport.myTurns).toBe(0);
+    expect(openerReport.partnerTurns).toBe(1);
+    expect(openerReport.headline).toContain('첫 마디');
+    expect(openerReport.nextLine.length).toBeGreaterThan(10);
+  });
 });

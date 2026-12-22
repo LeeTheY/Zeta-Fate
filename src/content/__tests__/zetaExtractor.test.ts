@@ -155,4 +155,71 @@ describe('Zeta DOM Extractor (Real zeta-ai.io Structure Regression Tests)', () =
     expect(homeCtx.pageType).toBe('other');
     expect(homeCtx.characters).toHaveLength(0);
   });
+
+  it('extracts multi-block webtoon character details (nested header, tags, multiple paragraphs) without losing birthdate', () => {
+    const doc = parseHtml(`
+      <html>
+        <body>
+          <main>
+            <div data-sentry-component="PlotBasic"><span class="title1">웹툰 전지적 연애 시점</span></div>
+            <div>
+              <h3>등장인물</h3>
+              <div data-sentry-component="PlotCharacterAbout">
+                <div class="header-wrap">
+                  <img src="https://cdn.example.com/char1.png" />
+                  <div class="heading2">한유진</div>
+                </div>
+                <div class="tags"><span>#헌터</span><span>#다정</span></div>
+                <p>직업: 길드장 / 나이: 25세</p>
+                <p>생일: 5월 11일 / 동생을 끔찍이 아끼며 따뜻한 배려심이 돋보인다.</p>
+              </div>
+            </div>
+          </main>
+        </body>
+      </html>
+    `);
+
+    const ctx = extractZetaContextFromDoc(
+      doc,
+      'https://zeta-ai.io/ko/plots/webtoon-1/profile',
+      '/ko/plots/webtoon-1/profile'
+    );
+    expect(ctx.characters).toHaveLength(1);
+    expect(ctx.characters[0].name).toBe('한유진');
+    expect(ctx.characters[0].parsedAge).toBe(25);
+    expect(ctx.characters[0].parsedBirth).toEqual({ month: 5, day: 11 });
+    expect(ctx.characters[0].description).toContain('#헌터');
+    expect(ctx.characters[0].description).toContain('따뜻한 배려심');
+  });
+
+  it('falls back to parsing structured character list inside intro when no character cards exist', () => {
+    const doc = parseHtml(`
+      <html>
+        <body>
+          <main>
+            <div data-sentry-component="PlotBasic"><span class="title1">황궁 로맨스 웹툰</span></div>
+            <div>
+              <h3>소개</h3>
+              <div>
+                1. 레온 (26세, 3월 5일생) - 제국 황태자. 냉철하고 완벽주의적인 성격이지만 속으로는 다정하다.
+                2. 세라피나 (23세, 11월 9일생) - 마탑의 천재 마법사. 신비롭고 비밀이 많다.
+              </div>
+            </div>
+          </main>
+        </body>
+      </html>
+    `);
+
+    const ctx = extractZetaContextFromDoc(
+      doc,
+      'https://zeta-ai.io/ko/plots/webtoon-2/profile',
+      '/ko/plots/webtoon-2/profile'
+    );
+    expect(ctx.characters).toHaveLength(2);
+    expect(ctx.characters[0].name).toBe('레온');
+    expect(ctx.characters[0].parsedAge).toBe(26);
+    expect(ctx.characters[0].parsedBirth).toEqual({ month: 3, day: 5 });
+    expect(ctx.characters[1].name).toBe('세라피나');
+    expect(ctx.characters[1].parsedBirth).toEqual({ month: 11, day: 9 });
+  });
 });
