@@ -5,7 +5,8 @@ import type { ZetaPlotContext } from './types';
  */
 export const DEMO_PLOTS: ZetaPlotContext[] = [
   {
-    plotId: 'demo-seodohyeok',
+    plotId: '__demo__:seodohyeok',
+    shortLabel: '서도혁',
     title: '서도혁',
     summary: '냉철하고 완벽주의적인 S그룹 회장. 차가운 겉모습 뒤에 강한 집착과 보호 본능을 숨기고 있다.',
     url: 'https://zeta-ai.io/ko',
@@ -23,7 +24,8 @@ export const DEMO_PLOTS: ZetaPlotContext[] = [
     ],
   },
   {
-    plotId: 'demo-arvesia',
+    plotId: '__demo__:arvesia',
+    shortLabel: '아르베시아 (3인)',
     title: 'Arvesia (다인 플롯 체험)',
     summary: '마법과 검이 공존하는 제국 아르베시아. 세 명의 핵심 인물 중 당신과 가장 운명적인 인연은 누구일까?',
     url: 'https://zeta-ai.io/ko',
@@ -53,7 +55,8 @@ export const DEMO_PLOTS: ZetaPlotContext[] = [
     ],
   },
   {
-    plotId: 'demo-leejungwon',
+    plotId: '__demo__:leejungwon',
+    shortLabel: '이중원',
     title: '이중원',
     summary: '오랜 시간 곁을 지켜온 다정하고 따뜻한 순애보 선배. 생일: 1996년 3월 5일.',
     url: 'https://zeta-ai.io/ko',

@@ -55,6 +55,8 @@ export interface SajuProfile {
   source: SajuSource;
   matchedKeywords?: string[];
   birthLabel?: string;
+  /** 시간 없이 절입 당일 출생: 시간에 따라 기둥이 바뀔 수 있다는 안내 */
+  solarTermNotice?: string;
 }
 
 export interface UserBirthInput {
@@ -90,6 +92,8 @@ export interface ZetaPlotContext {
   characters: ExtractedCharacter[];
   extractedAt: number;
   isDemo?: boolean;
+  /** 데모 전환 칩에 쓰는 짧은 이름 */
+  shortLabel?: string;
 }
 
 export type ElementFlowType =
@@ -157,7 +161,33 @@ export interface FateCard {
   hiddenPrompt: string;
 }
 
+export interface DailyReason {
+  text: string;
+  tone: 'plus' | 'minus' | 'neutral';
+}
+
+/** 오늘의 운세(일운): 오늘 일진을 내 일주·캐릭터 일주에 대 본 결과 */
+export interface DailyLuck {
+  /** 오늘 일간이 내 일간에게 무슨 십신인지 (예: 식신) */
+  myTenGod: string;
+  myTitle: string;
+  myDesc: string;
+  /** 오늘 일간이 캐릭터 일간에게 무슨 십신인지 */
+  charTenGod: string;
+  charMood: string;
+  relationTitle: string;
+  relationDesc: string;
+  reasons: DailyReason[];
+  scores: { love: number; talk: number; twist: number; temp: number };
+  luckyElement: ElementKey;
+  good: [string, string];
+  avoid: string;
+  /** 캐릭터 일주가 생일이 아닌 설정 기반 추정이면 true */
+  estimated: boolean;
+}
+
 export interface DailyFortuneResult {
+  luck: DailyLuck;
   dateLabel: string;
   todayPillar: Pillar;
   relationKeyword: string;
