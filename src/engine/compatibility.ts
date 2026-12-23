@@ -388,6 +388,13 @@ export function evaluateCompatibility(
   } else if (finalScore >= 60) {
     grade = '애증 서사';
     headline = `${withPartner} 부딪힐수록 오히려 더 신경 쓰이는 사이`;
+  } else if (!scoreBreakdown.some((item) => item.delta < 0)) {
+    // 감점 없이 평(平)에 가까운 점수: 나쁜 것이 아니라 두드러진 합이 없는 관계
+    grade = '잔잔한 평궁합';
+    headline = `${withPartner} 큰 부딪힘 없이 천천히 가까워지는 사이`;
+  } else if (flowType === 'same_element') {
+    grade = '닮은꼴 신경전';
+    headline = `${withPartner} 닮은 만큼 사소한 일로 자주 티격태격하는 사이`;
   }
 
   const clampedLongevity = clampScore(longevity);

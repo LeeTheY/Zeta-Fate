@@ -153,7 +153,7 @@ describe('도감 필터와 선택 유지', () => {
   it('밀당·애증 필터는 엔진 등급 기준(60~79점)', () => {
     expect(isTensionGrade('도파민 밀당')).toBe(true);
     expect(isTensionGrade('애증 서사')).toBe(true);
-    expect(isTensionGrade('은근히 스며드는 사이')).toBe(false);
+    expect(isTensionGrade('강렬한 극과 극')).toBe(false);
     expect(isTensionGrade('찰떡 케미')).toBe(false);
   });
 

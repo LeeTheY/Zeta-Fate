@@ -94,3 +94,25 @@ describe('설정 추정 명식', () => {
     }
   });
 });
+
+describe('표준시가 바뀐 해의 일주·시주', () => {
+  const chart = (y: number, m: number, d: number, hour: number, minute: number, solarTimeCorrection = false) => {
+    const s = calculateSajuFromBirth({ year: y, month: m, day: d, hour, minute, solarTimeCorrection, source: 'user_birth' });
+    return [s.day, s.hour!].map((p) => p.stem + p.branch).join(' ');
+  };
+
+  it('1961년 8월 10일 +9:00 복귀 뒤에는 +9:00 시계로 본다', () => {
+    expect(chart(1961, 12, 1, 23, 10)).toBe('기사 갑자');
+    expect(chart(1961, 8, 9, 23, 10)).toBe(chart(1961, 8, 9, 23, 40));
+  });
+
+  it('1954년 3월 21일 +8:30 전환 뒤에는 +8:30 시계로 본다', () => {
+    expect(chart(1954, 6, 1, 22, 40)).toBe('무자 계해');
+    expect(toBirthMoment(1954, 3, 20, 12, 0).std.hour).toBe(12);
+  });
+
+  it('+8:30 시기의 서울 태양시 보정은 약 −2분이다', () => {
+    expect(toBirthMoment(1958, 1, 10, 9, 10, true).std).toMatchObject({ hour: 9, minute: 8 });
+    expect(toBirthMoment(2000, 1, 10, 9, 10, true).std).toMatchObject({ hour: 8, minute: 38 });
+  });
+});

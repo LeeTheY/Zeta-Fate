@@ -285,10 +285,10 @@ describe('궁합 점수 분포 (v7.4 재보정 회귀)', () => {
     expect(scores[Math.floor(scores.length * 0.1)]).toBeLessThan(60);
   });
 
-  it('다섯 등급이 모두 나오고, 천생연분은 드물다(10% 미만)', () => {
+  it('일곱 등급(60점 미만은 관계에 따라 세 가지)이 모두 나오고, 천생연분은 드물다(10% 미만)', () => {
     const counts = new Map<string, number>();
     results.forEach((r) => counts.set(r.grade, (counts.get(r.grade) ?? 0) + 1));
-    expect(counts.size).toBe(5);
+    expect(counts.size).toBe(7);
     expect((counts.get('천생연분') ?? 0) / results.length).toBeLessThan(0.1);
   });
 
