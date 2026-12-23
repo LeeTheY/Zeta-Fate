@@ -8,27 +8,28 @@ const setupPanelBehavior = () => {
 chrome.runtime?.onInstalled?.addListener(setupPanelBehavior);
 setupPanelBehavior();
 
-async function handleIncomingContext(ctx: ZetaPlotContext): Promise<ZetaPlotContext> {
+/** active=false(보고 있지 않은 탭)이면 플롯 캐시만 쌓고 최근 기록은 바꾸지 않는다 */
+async function handleIncomingContext(ctx: ZetaPlotContext, active = true): Promise<ZetaPlotContext> {
   if (ctx.pageType === 'room') {
     const matched = await findCachedPlotByTitle(ctx.title);
     if (matched) {
       const merged = mergeRoomWithCachedPlot(ctx, matched);
-      await cachePlotContext(merged);
+      await cachePlotContext(merged, active);
       return merged;
     }
   }
   if (ctx.characters.length > 0) {
-    await cachePlotContext(ctx);
+    await cachePlotContext(ctx, active);
   }
   return ctx;
 }
 
-async function extractFromTabWithAutoInject(tabId: number): Promise<ZetaPlotContext | null> {
+/** 'loading': 페이지가 아직 새 화면으로 바뀌지 않음 */
+async function extractFromTabWithAutoInject(tabId: number, force = false): Promise<ZetaPlotContext | 'loading' | null> {
+  const request = { type: 'REQUEST_ZETA_CONTEXT', force };
   try {
-    const res = await chrome.tabs.sendMessage(tabId, { type: 'REQUEST_ZETA_CONTEXT' });
-    if (res?.ok && res.payload) {
-      return handleIncomingContext(res.payload as ZetaPlotContext);
-    }
+    const res = await chrome.tabs.sendMessage(tabId, request);
+    if (res?.ok) return res.payload ? handleIncomingContext(res.payload as ZetaPlotContext) : 'loading';
   } catch {
     // 확장 리로드 직후 기존 탭의 content script가 끊긴 경우 즉시 라이브 재주입 후 재시도
     try {
@@ -37,10 +38,8 @@ async function extractFromTabWithAutoInject(tabId: number): Promise<ZetaPlotCont
         files: ['content.js'],
       });
       await new Promise((r) => setTimeout(r, 140));
-      const retry = await chrome.tabs.sendMessage(tabId, { type: 'REQUEST_ZETA_CONTEXT' });
-      if (retry?.ok && retry.payload) {
-        return handleIncomingContext(retry.payload as ZetaPlotContext);
-      }
+      const retry = await chrome.tabs.sendMessage(tabId, request);
+      if (retry?.ok) return retry.payload ? handleIncomingContext(retry.payload as ZetaPlotContext) : 'loading';
     } catch {
       return null;
     }
@@ -48,13 +47,19 @@ async function extractFromTabWithAutoInject(tabId: number): Promise<ZetaPlotCont
   return null;
 }
 
-async function forceRefreshFromZetaTab(): Promise<{
-  status: 'synced' | 'zeta_home' | 'room_uncached' | 'cached' | 'no_zeta_tab';
+const pushToPanel = (payload: ZetaPlotContext, windowId?: number) => {
+  chrome.runtime.sendMessage({ type: 'SIDEPANEL_CONTEXT_PUSH', payload, windowId }).catch(() => {});
+};
+
+async function forceRefreshFromZetaTab(windowId?: number): Promise<{
+  status: 'synced' | 'page_loading' | 'zeta_home' | 'room_uncached' | 'cached' | 'no_zeta_tab';
   context: ZetaPlotContext | null;
   roomTitle?: string;
 }> {
-  // 1) 현재 포커스된 창의 활성 탭 우선 확인
-  const activeTabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  // 1) 패널이 열린 창의 활성 탭 우선 확인
+  const activeTabs = await chrome.tabs.query(
+    windowId === undefined ? { active: true, lastFocusedWindow: true } : { active: true, windowId }
+  );
   let targetTab = activeTabs.find((t) => t.id && isZetaUrl(t.url));
 
   // 2) 활성 탭이 제타가 아니면 열려 있는 제타 탭 중 활성/최근 탭 탐색
@@ -64,7 +69,8 @@ async function forceRefreshFromZetaTab(): Promise<{
   }
 
   if (targetTab?.id) {
-    const extracted = await extractFromTabWithAutoInject(targetTab.id);
+    const extracted = await extractFromTabWithAutoInject(targetTab.id, true);
+    if (extracted === 'loading') return { status: 'page_loading', context: null };
     if (extracted) {
       if (extracted.characters.length > 0) {
         return { status: 'synced', context: extracted };
@@ -84,16 +90,13 @@ async function forceRefreshFromZetaTab(): Promise<{
   return { status: 'no_zeta_tab', context: null };
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'ZETA_CONTEXT_UPDATED' && message.payload) {
     const ctx = message.payload as ZetaPlotContext;
-    handleIncomingContext(ctx)
+    const active = sender.tab?.active === true;
+    handleIncomingContext(ctx, active)
       .then((resolved) => {
-        if (resolved.characters.length > 0) {
-          chrome.runtime
-            .sendMessage({ type: 'SIDEPANEL_CONTEXT_PUSH', payload: resolved })
-            .catch(() => {});
-        }
+        if (active) pushToPanel(resolved, sender.tab?.windowId);
         sendResponse({ ok: true });
       })
       .catch(() => sendResponse({ ok: false }));
@@ -101,7 +104,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message?.type === 'FORCE_REFRESH_ZETA_TAB') {
-    forceRefreshFromZetaTab()
+    forceRefreshFromZetaTab(message.windowId)
       .then((result) => sendResponse({ ok: true, ...result }))
       .catch(() => sendResponse({ ok: false, status: 'no_zeta_tab', context: null }));
     return true;
@@ -111,15 +114,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 // 사용자가 다른 제타 탭으로 전환하거나 제타 탭 로딩이 끝났을 때도 자동 동기화 푸시
-const syncTabIfZeta = (tabId: number, url?: string | null) => {
+const syncTabIfZeta = (tabId: number, url: string | undefined, windowId: number) => {
   if (!isZetaUrl(url)) return;
   extractFromTabWithAutoInject(tabId)
     .then((resolved) => {
-      if (resolved && resolved.characters.length > 0) {
-        chrome.runtime
-          .sendMessage({ type: 'SIDEPANEL_CONTEXT_PUSH', payload: resolved })
-          .catch(() => {});
-      }
+      if (resolved && resolved !== 'loading') pushToPanel(resolved, windowId);
     })
     .catch(() => {});
 };
@@ -127,12 +126,12 @@ const syncTabIfZeta = (tabId: number, url?: string | null) => {
 chrome.tabs?.onActivated?.addListener(({ tabId }) => {
   chrome.tabs
     .get(tabId)
-    .then((tab) => syncTabIfZeta(tabId, tab?.url))
+    .then((tab) => syncTabIfZeta(tabId, tab.url, tab.windowId))
     .catch(() => {});
 });
 
 chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === 'complete' && tab?.active) {
-    syncTabIfZeta(tabId, tab.url);
+    syncTabIfZeta(tabId, tab.url, tab.windowId);
   }
 });

@@ -60,11 +60,15 @@ interface Header {
   rest: string;
 }
 
-function nameHeader(line: string, roster: Array<{ speaker: Speaker; name: string }>): Header | null {
-  for (const { speaker, name } of roster) {
-    if (!name) continue;
-    const esc = escapeRegExp(name);
-    if (line === name || line === `[${name}]`) return { speaker, name, rest: '' };
+/** 세 글자 한글 이름에서 성을 뗀 이름 (서도혁 → 도혁) */
+const givenName = (name: string) => (/^[가-힣]{3}$/.test(name) ? name.slice(1) : '');
+
+function nameHeader(rawLine: string, roster: Array<{ speaker: Speaker; name: string; label?: string }>): Header | null {
+  const line = rawLine.replace(/^\*\*(.+?)\*\*/, '$1'); // **이름**: 또는 **이름:**
+  for (const { speaker, name, label = name } of roster) {
+    if (!label) continue;
+    const esc = escapeRegExp(label);
+    if (line === label || line === `[${label}]`) return { speaker, name, rest: '' };
     const m = line.match(new RegExp(`^(?:\\[${esc}\\]|${esc}(?:\\s*\\([^)]{1,16}\\))?)\\s*[:：]\\s*(.*)$`));
     if (m) return { speaker, name, rest: m[1] };
   }
@@ -76,9 +80,14 @@ export function detectRegister(myTexts: string[], partnerTexts: string[] = []): 
   const source = (myTexts.length ? myTexts : partnerTexts).join('\n');
   // 지문(*...*)을 빼고 실제 대사 위주로 판단
   const speech = source.replace(/\*[^*]*\*/g, ' ');
-  const politeHits = (speech.match(/(요|습니다|습니까|세요|시죠|네요|예요|이에요|할게요|줄래요|거예요)(?=[.!?"”'\s]|$)/g) ?? []).length;
-  const casualHits = (speech.match(/(거야|할게|줄게|잖아|거든|어때|먹었어|괜찮아|미안해|고마워|있어|없어|그래|맞아|아니야|해 봐|알았어|뭐해|어디야)(?=[.!?"”'\s]|$)/g) ?? []).length;
-  return casualHits > politeHits ? 'casual' : 'polite';
+  // 문장 끝 낱말의 어미만 센다. '필요·중요'는 요로 끝나도 높임말이 아니다
+  let polite = 0;
+  let casual = 0;
+  for (const [word] of speech.matchAll(/[가-힣]+(?=\s*(?:[.!?…~"”'\n]|$))/g)) {
+    if (/^(?:네|예)$/.test(word) || (/(?:요|니다|니까|시죠|죠)$/.test(word) && !/(?:필요|중요|주요)$/.test(word))) polite += 1;
+    else if (/[해어아지냐자야네래까걸게데라봐줘돼니군나든서다와가워려셔여때쳐켜커써]$/.test(word)) casual += 1;
+  }
+  return casual > polite ? 'casual' : 'polite';
 }
 
 /** 문장 끝 '-다'의 시제를 센다: 제타 사용자 입력 지문은 현재형(받아친다·꺼낸다), 캐릭터 지문은 과거형(웃었다·말했다) */
@@ -133,10 +142,20 @@ function guessSpeaker(text: string, partnerName: string, prev: Speaker | null, c
 export function splitChatLog(raw: string, opts: SplitOptions): ChatTurn[] {
   const partnerName = opts.partnerName.trim();
   const others = (opts.otherNames ?? []).map((n) => n.trim()).filter((n) => n && n !== partnerName);
-  const roster: Array<{ speaker: Speaker; name: string }> = [
+  const cast = [
     { speaker: 'partner' as Speaker, name: partnerName },
     ...others.map((name) => ({ speaker: 'other' as const, name })),
-    ...[opts.selfName?.trim() ?? '', '나', '주인공', '유저', 'user', 'User'].map((name) => ({ speaker: 'me' as const, name })),
+  ];
+  const selfName = opts.selfName?.trim() ?? '';
+  // 성을 뗀 이름은 등장인물과 나 가운데 한 명만 가리킬 때만 이름표로 쓴다
+  const taken = [...cast.map((c) => c.name), selfName].flatMap((n) => [n, givenName(n)]);
+  const shortLabels = cast
+    .map((c) => ({ ...c, label: givenName(c.name) }))
+    .filter((c) => c.label && taken.filter((n) => n === c.label).length === 1);
+  const roster: Array<{ speaker: Speaker; name: string; label?: string }> = [
+    ...cast,
+    ...shortLabels,
+    ...[selfName, '나', '주인공', '유저', 'user', 'User'].map((name) => ({ speaker: 'me' as const, name })),
   ].sort((a, b) => b.name.length - a.name.length); // 긴 이름부터 (예: '유기사'와 '유기' 겹침 방지)
 
   const lines = cleanLines(raw);
@@ -168,6 +187,10 @@ export function splitChatLog(raw: string, opts: SplitOptions): ChatTurn[] {
   }
   flush();
 
+  // 이름표도 지문도 없는 짧은 말만 있으면 길이로 가릴 수 없다. 다음 말을 고민하며 붙여 넣는 글이므로 마지막을 캐릭터 말로 두고 번갈아 나눈다
+  const shortTalkOnly =
+    blocks.length > 1 && blocks.every((b) => !b.header && b.text.length < 40 && !/[*"“”]/.test(b.text));
+
   const hasMeHeader = blocks.some((b) => b.header?.speaker === 'me');
   const characterNames = [partnerName, ...others];
   const mine = (text: string) => looksLikeMine(text, characterNames);
@@ -179,7 +202,10 @@ export function splitChatLog(raw: string, opts: SplitOptions): ChatTurn[] {
   let context: Header | null = null; // 지금 이어지고 있는 캐릭터 답
   let prev: Speaker | null = null;
   blocks.forEach((block, i) => {
-    if (block.header) {
+    if (shortTalkOnly) {
+      const partnerTurn = (blocks.length - 1 - i) % 2 === 0;
+      owners[i] = partnerTurn ? { speaker: 'partner', name: partnerName, guessed: true } : { speaker: 'me', guessed: true };
+    } else if (block.header) {
       context = block.header.speaker === 'me' ? (hasMeHeader ? block.header : null) : block.header;
       contextQuoted = quoted(block.text);
       owners[i] = { speaker: block.header.speaker, name: block.header.name, guessed: false };

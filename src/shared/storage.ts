@@ -166,11 +166,6 @@ function ensureMigrated(): Promise<void> {
   return migration;
 }
 
-/** 테스트용: 이전 상태를 다시 검사하게 한다 */
-export function resetMigrationForTest(): void {
-  migration = null;
-}
-
 /* ---------- 동기화 저장소: 내 생일 ---------- */
 
 export async function loadUserBirth(): Promise<UserBirthInput | null> {
@@ -197,8 +192,11 @@ export async function loadHistory(): Promise<HistoryEntry[]> {
   return list.slice(0, HISTORY_LIMIT);
 }
 
+// chrome.storage는 객체 키 순서를 보존하지 않으므로 필드별로 비교한다
 const sameExceptTime = (a: HistoryEntry, b: HistoryEntry) =>
-  JSON.stringify({ ...a, updatedAt: 0 }) === JSON.stringify({ ...b, updatedAt: 0 });
+  [...new Set([...Object.keys(a), ...Object.keys(b)])].every(
+    (k) => k === 'updatedAt' || a[k as keyof HistoryEntry] === b[k as keyof HistoryEntry]
+  );
 
 export async function upsertHistoryEntry(entry: HistoryEntry): Promise<HistoryEntry[]> {
   if (isDemoPlotId(entry.plotId)) return loadHistory();
@@ -213,16 +211,22 @@ export async function upsertHistoryEntry(entry: HistoryEntry): Promise<HistoryEn
   return loadHistory();
 }
 
-export async function removeHistoryEntry(key: string): Promise<HistoryEntry[]> {
-  await safe(() => syncArea().remove([HISTORY_PREFIX + key]), undefined);
-  return loadHistory();
+/** 지웠으면 true */
+export function removeHistoryEntry(key: string): Promise<boolean> {
+  return safe(async () => {
+    await syncArea().remove([HISTORY_PREFIX + key]);
+    return true;
+  }, false);
 }
 
-export async function clearHistory(): Promise<void> {
+/** 모두 지웠으면 true */
+export function clearHistory(): Promise<boolean> {
   const area = syncArea();
-  const all = await safe(() => area.get(null), {} as Items);
-  const keys = Object.keys(all).filter((k) => k.startsWith(HISTORY_PREFIX));
-  if (keys.length) await safe(() => area.remove(keys), undefined);
+  return safe(async () => {
+    const keys = Object.keys(await area.get(null)).filter((k) => k.startsWith(HISTORY_PREFIX));
+    if (keys.length) await area.remove(keys);
+    return true;
+  }, false);
 }
 
 /* ---------- 동기화 저장소: 직접 입력한 캐릭터 생일 ---------- */
@@ -283,9 +287,18 @@ export function onSyncedDataChanged(cb: (change: SyncedChange) => void): () => v
 
 /* ---------- 기기 저장소: 플롯 캐시 ---------- */
 
-export async function cachePlotContext(ctx: ZetaPlotContext): Promise<void> {
+// 읽고-고쳐-쓰는 캐시라 동시에 들어오면 서로 덮어쓴다. 한 번에 하나씩 처리한다.
+let cacheQueue: Promise<void> = Promise.resolve();
+
+/** remember=false면 플롯 캐시에만 넣고 최근 기록은 바꾸지 않는다 */
+export function cachePlotContext(ctx: ZetaPlotContext, remember = true): Promise<void> {
+  cacheQueue = cacheQueue.then(() => writePlotCache(ctx, remember));
+  return cacheQueue;
+}
+
+async function writePlotCache(ctx: ZetaPlotContext, remember: boolean): Promise<void> {
   if (!ctx || ctx.isDemo) return;
-  await setItem(KEYS.LAST_CONTEXT, ctx);
+  if (remember) await setItem(KEYS.LAST_CONTEXT, ctx);
   if (ctx.pageType === 'plot' && ctx.characters.length > 0) {
     const cache = (await getItem<Record<string, ZetaPlotContext>>(KEYS.PLOT_CACHE)) ?? {};
     cache[ctx.plotId] = ctx;
@@ -308,8 +321,10 @@ export async function findCachedPlotByTitle(title: string): Promise<ZetaPlotCont
 /**
  * 유의사항의 "저장된 정보 모두 지우기": 이 앱이 쓰는 키만 지운다 (다른 확장·사이트 데이터는 건드리지 않음).
  * 동기화 저장소도 지우므로 같은 계정의 다른 기기에서도 함께 지워진다.
+ * 한 곳이라도 지우지 못하면 false를 돌려준다.
  */
-export async function clearAllSavedData(): Promise<void> {
+export async function clearAllSavedData(): Promise<boolean> {
+  let ok = true;
   const ours = (k: string) =>
     (Object.values(KEYS) as string[]).includes(k) ||
     k.startsWith(HISTORY_PREFIX) ||
@@ -317,10 +332,12 @@ export async function clearAllSavedData(): Promise<void> {
     k.startsWith('zeta_fate_opened_') || // 운명의 패 열람 기록 (localStorage)
     k.startsWith('zeta_fate_mission_'); // 오늘의 인연 미션 기록 (localStorage)
   for (const area of new Set([syncArea(), localArea(), webArea])) {
-    await safe(async () => {
+    const cleared = await safe(async () => {
       const keys = Object.keys(await area.get(null)).filter(ours);
       if (keys.length) await area.remove(keys);
-    }, undefined);
+      return true;
+    }, false);
+    ok = ok && cleared;
   }
   // 손상된 JSON으로 webArea.get에서 건너뛴 localStorage 키도 직접 정리한다
   if (typeof localStorage !== 'undefined') {
@@ -329,4 +346,5 @@ export async function clearAllSavedData(): Promise<void> {
       if (k && ours(k)) localStorage.removeItem(k);
     }
   }
+  return ok;
 }

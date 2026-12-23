@@ -15,23 +15,32 @@ export function isZetaUrl(url?: string | null): boolean {
   }
 }
 
+/** 잘린 제목(앞부분만 보이는 헤더)으로 인정할 최소 글자 수 */
+const MIN_PARTIAL_TITLE = 4;
+
 /**
- * 채팅방 헤더 제목과 일치하는 캐시 플롯을 찾는다.
+ * 채팅방 헤더 제목과 일치하는 캐시 플롯을 찾는다. 같은 제목이 우선이고,
+ * 한쪽이 다른 쪽의 앞부분인 경우는 충분히 길고 후보가 하나일 때만 인정한다.
  * 제목이 비어 있거나 일치하는 캐시가 없으면 엉뚱한 최근 플롯을 붙이지 않고 null을 반환한다.
  */
 export function matchCachedPlotByTitle(
   cache: Record<string, ZetaPlotContext>,
   title: string
 ): ZetaPlotContext | null {
-  const normalized = (title ?? '').trim().toLowerCase();
+  const normalize = (t?: string) => (t ?? '').trim().replace(/(?:…|\.{3})$/, '').trim().toLowerCase();
+  const normalized = normalize(title);
   if (!normalized) return null;
   const list = Object.values(cache).sort((a, b) => b.extractedAt - a.extractedAt);
-  return (
-    list.find((p) => {
-      const candidate = (p.title ?? '').trim().toLowerCase();
-      return Boolean(candidate) && (candidate.includes(normalized) || normalized.includes(candidate));
-    }) ?? null
-  );
+  const exact = list.find((p) => normalize(p.title) === normalized);
+  if (exact) return exact;
+  const partial = list.filter((p) => {
+    const candidate = normalize(p.title);
+    return (
+      Math.min(candidate.length, normalized.length) >= MIN_PARTIAL_TITLE &&
+      (candidate.startsWith(normalized) || normalized.startsWith(candidate))
+    );
+  });
+  return partial.length === 1 ? partial[0] : null;
 }
 
 /**

@@ -1,12 +1,16 @@
 /* 전역 타이포·포커스·입력 컨트롤(.field)·스크롤바·접근성 모션 감소 */
 
+/* Chrome은 확장 페이지의 body에 자체 글꼴과 글자 크기를 레이어 없이 넣는다. @layer 안에 두면 그 값에 진다 */
+body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+
 @layer base {
   body {
-    font-family: var(--font-sans);
     background-color: var(--color-ink);
     color: var(--color-fg);
     caret-color: var(--color-primary-soft);
-    font-size: 14px;
     line-height: 1.6;
     letter-spacing: -0.012em;
     word-break: keep-all;

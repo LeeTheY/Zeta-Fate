@@ -1,8 +1,9 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Lock } from 'lucide-react';
 import type { UserBirthInput } from '../../../shared/types';
 import { getDefaultAdultBirth, MIN_BIRTH_YEAR, validateBirthInput } from '../../../shared/birthValidation';
 import { seoulDate } from '../../../engine/manse';
+import { CalendarTypeField, isLeapSelected, type CalendarType } from '../../components/CalendarTypeField';
 import { WheelPicker, type WheelOption } from '../../components/WheelPicker';
 import { ZetaSajuLogo } from '../../components/SajuIcons';
 
@@ -39,9 +40,12 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
   const id = useId();
   const defaultBirth = useMemo(() => getDefaultAdultBirth(), []);
   const [name, setName] = useState(initial?.name ?? '');
-  const [year, setYear] = useState(String(initial?.year ?? defaultBirth.year));
-  const [month, setMonth] = useState(String(initial?.month ?? defaultBirth.month));
-  const [day, setDay] = useState(String(initial?.day ?? defaultBirth.day));
+  // 음력으로 입력했던 생일은 입력한 그대로 보여 준다
+  const typed = initial?.lunar ?? initial;
+  const [calendar, setCalendar] = useState<CalendarType>({ lunar: Boolean(initial?.lunar), leap: Boolean(initial?.lunar?.leap) });
+  const [year, setYear] = useState(String(typed?.year ?? defaultBirth.year));
+  const [month, setMonth] = useState(String(typed?.month ?? defaultBirth.month));
+  const [day, setDay] = useState(String(typed?.day ?? defaultBirth.day));
   const [hourStr, setHourStr] = useState(
     initial?.hour !== null && initial?.hour !== undefined ? String(initial.hour) : ''
   );
@@ -49,12 +53,26 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
     initial?.minute !== undefined ? String(initial.minute) : '0'
   );
   const [exactTimeMode, setExactTimeMode] = useState(
-    Boolean(initial?.minute || initial?.solarTimeCorrection)
+    // 12간지 목록에 없는 시(홀수 시)도 정확 입력으로 열어야 저장한 값이 그대로 보인다
+    Boolean(initial?.minute || initial?.solarTimeCorrection || (initial?.hour ?? 0) % 2)
   );
   const [solarTimeCorrection, setSolarTimeCorrection] = useState(
     Boolean(initial?.solarTimeCorrection)
   );
   const [error, setError] = useState<{ field: Field; message: string } | null>(null);
+
+  // 수정 화면으로 바뀌면 누른 버튼이 사라지므로 포커스를 제목으로 옮긴다
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const isEdit = Boolean(initial);
+  useEffect(() => {
+    if (isEdit) titleRef.current?.focus();
+  }, [isEdit]);
+
+  const toggleExactTime = () => {
+    // 같은 시진의 대표 시로 맞춘다 (13시 → 미시 14)
+    if (exactTimeMode && hourStr !== '') setHourStr(String((Math.floor((Number(hourStr) + 1) / 2) * 2) % 24));
+    setExactTimeMode((v) => !v);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,7 +82,12 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
       document.getElementById(`${id}-name`)?.focus();
       return;
     }
-    const res = validateBirthInput({ year, month, day });
+    const res = validateBirthInput(
+      { year, month, day },
+      undefined,
+      undefined,
+      calendar.lunar ? { leap: isLeapSelected(calendar, year, month) } : undefined
+    );
     if (!res.ok) {
       setError({ field: res.field, message: res.message });
       document.getElementById(`${id}-${res.field}-input`)?.focus();
@@ -84,6 +107,7 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
       hour: parsedHour,
       minute: parsedHour !== null ? parsedMinute : undefined,
       solarTimeCorrection: parsedHour !== null ? solarTimeCorrection : undefined,
+      lunar: res.lunar,
     });
   };
 
@@ -92,13 +116,8 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
   const years = useMemo(() => range(MIN_BIRTH_YEAR, thisYear, '년'), [thisYear]);
   const numericYear = /^\d{4}$/.test(year) ? Number(year) : defaultBirth.year;
   const numericMonth = /^\d{1,2}$/.test(month) && Number(month) >= 1 && Number(month) <= 12 ? Number(month) : defaultBirth.month;
-  const dayCount = new Date(numericYear, numericMonth, 0).getDate();
+  const dayCount = calendar.lunar ? 30 : new Date(numericYear, numericMonth, 0).getDate();
   const days = useMemo(() => range(1, dayCount, '일'), [dayCount]);
-  useEffect(() => {
-    if (/^\d+$/.test(day) && Number(day) > dayCount) {
-      setDay(String(dayCount));
-    }
-  }, [day, dayCount]);
 
   const toWheelValue = (field: DateField, raw: string): number | null => {
     if (!/^\d+$/.test(raw)) return null;
@@ -137,7 +156,8 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
         ariaLabel={`태어난 ${label}`}
         options={options}
         value={toWheelValue(field, value)}
-        restValue={defaultBirth[field]}
+        // 그 달에 없는 날(2월 31일)은 값을 바꾸지 않고 다이얼만 마지막 날에 세워 둔다. 저장할 때 검증이 알려 준다
+        restValue={field === 'day' ? Math.min(Number(day) || defaultBirth.day, dayCount) : defaultBirth[field]}
         onChange={(v) => {
           setter(String(v));
           if (error?.field === field) setError(null);
@@ -153,7 +173,7 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
       <div className="mb-5 flex items-center gap-3">
         <ZetaSajuLogo className="h-10 w-10 shrink-0" />
         <div>
-          <h2 id={`${id}-title`} className="text-title font-bold text-fg">
+          <h2 ref={titleRef} tabIndex={-1} id={`${id}-title`} className="text-title font-bold text-fg">
             {initial ? '내 생년월일 수정' : '내 생년월일 설정'}
           </h2>
           <p className="text-xs text-fg-3">한 번만 입력하면 제타 캐릭터와의 궁합이 자동으로 열려요.</p>
@@ -185,8 +205,20 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
 
         <fieldset>
           <legend className="mb-1.5 block text-xs font-medium text-fg-2">
-            양력 생년월일 <span className="font-normal text-fg-4">(직접 입력하거나 다이얼을 돌리세요)</span>
+            생년월일 <span className="font-normal text-fg-4">(직접 입력하거나 다이얼을 돌리세요)</span>
           </legend>
+          <div className="mb-2">
+            <CalendarTypeField
+              value={calendar}
+              onChange={(v) => {
+                setCalendar(v);
+                setError(null);
+              }}
+              year={year}
+              month={month}
+              day={day}
+            />
+          </div>
           <div className="grid grid-cols-[1.3fr_1fr_1fr] gap-2">
             {dial('year', '연도', year, setYear, years, 4, String(defaultBirth.year))}
             {dial('month', '월', month, setMonth, MONTHS, 2, String(defaultBirth.month))}
@@ -204,7 +236,7 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
             </label>
             <button
               type="button"
-              onClick={() => setExactTimeMode((v) => !v)}
+              onClick={toggleExactTime}
               className="text-micro font-semibold text-primary-soft hover:underline"
             >
               {exactTimeMode ? '12간지 시간대로 고르기' : '정확한 시·분 입력'}

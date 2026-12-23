@@ -2,6 +2,7 @@ import { SHORT_NOTICE } from '../shared/notices';
 import type { CompatibilityResult, SajuProfile } from '../shared/types';
 import { ELEMENT_META } from '../engine/manse';
 import { ELEMENT_ART, drawIconArt } from './iconArt';
+import { fitLine } from './pdfExporter';
 
 const FONT_FAMILY = "'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif";
 const cardFont = (weight: number, size: number) => `${weight} ${size}px ${FONT_FAMILY}`;
@@ -109,7 +110,10 @@ export async function downloadTalismanCard(params: {
 
   ctx.fillStyle = '#F7F6FB';
   ctx.font = cardFont(700, 34);
-  ctx.fillText(`${userName.slice(0, 10)} × ${characterName.slice(0, 10)}`, 68, 156);
+  const title = `${userName} × ${characterName}`;
+  let titleSize = 34;
+  while (titleSize > 18 && ctx.measureText(title).width > W - 136) ctx.font = cardFont(700, (titleSize -= 2));
+  ctx.fillText(title, 68, 156, W - 136);
 
   const uMeta = ELEMENT_META[userSaju.dayMaster.stemElement];
   const cMeta = ELEMENT_META[characterSaju.dayMaster.stemElement];
@@ -163,7 +167,7 @@ export async function downloadTalismanCard(params: {
   ctx.fill();
   ctx.fillStyle = '#9995B1';
   ctx.font = cardFont(500, 15);
-  ctx.fillText(userName.slice(0, 12), 92, 484);
+  ctx.fillText(fitLine(ctx, userName, 200, 15), 92, 484);
   drawIconArt(ctx, ELEMENT_ART[userSaju.dayMaster.stemElement], 304, 466, 22, uMeta.color);
   ctx.fillStyle = uMeta.color;
   ctx.font = cardFont(700, 21);
@@ -177,7 +181,7 @@ export async function downloadTalismanCard(params: {
   ctx.fill();
   ctx.fillStyle = '#9995B1';
   ctx.font = cardFont(500, 15);
-  ctx.fillText(characterName.slice(0, 12), W - 324, 484);
+  ctx.fillText(fitLine(ctx, characterName, 200, 15), W - 324, 484);
   drawIconArt(ctx, ELEMENT_ART[characterSaju.dayMaster.stemElement], W - 112, 466, 22, cMeta.color);
   ctx.fillStyle = cMeta.color;
   ctx.font = cardFont(700, 21);

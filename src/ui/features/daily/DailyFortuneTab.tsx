@@ -6,6 +6,8 @@ import type {
   ElementKey,
   ExtractedCharacter,
 } from '../../../shared/types';
+import { formatLunar } from '../../../engine/lunar';
+import { CalendarTypeField, isLeapSelected, type CalendarType } from '../../components/CalendarTypeField';
 import { ENGINE_MAX_DATE, ENGINE_MIN_YEAR, validateBirthInput } from '../../../shared/birthValidation';
 import { chemistryTone } from '../../../shared/chemistry';
 import { josa } from '../../../shared/korean';
@@ -13,6 +15,7 @@ import { FateCardDeck } from './FateCardDeck';
 import { SpotlightCard } from '../../components/SpotlightCard';
 import { CharacterAvatar, Collapse, CopyButton, Panel, Segmented, SectionTitle } from '../../components/ui';
 import { useToast } from '../../components/Toast';
+import { prefersReducedMotion } from '../../hooks';
 
 interface Props {
   character: ExtractedCharacter;
@@ -115,26 +118,23 @@ export const DailyFortuneTab: React.FC<Props> = ({
     }
   };
   const completeMission = (id: string, label: string) => {
-    setDoneMissions((prev) => {
-      if (prev.includes(id)) return prev;
-      const next = [...prev, id];
-      persistMissions(next);
-      toast(
-        next.length === 3 ? '퀘스트 3/3 완료! 오늘의 히든 클라이맥스 대사가 해금됐어요' : `미션 자동 달성: ${label}`,
-        'success'
-      );
-      return next;
-    });
+    if (doneMissions.includes(id)) return;
+    const next = [...doneMissions, id];
+    setDoneMissions(next);
+    persistMissions(next);
+    toast(
+      next.length === 3 ? '퀘스트 3/3 완료! 오늘의 히든 클라이맥스 대사가 해금됐어요' : `미션 자동 달성: ${label}`,
+      'success'
+    );
   };
   const toggleManualMission = (id: string) => {
-    setDoneMissions((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
-      persistMissions(next);
-      if (!prev.includes(id) && next.length === 3) {
-        toast('퀘스트 3/3 완료! 오늘의 히든 클라이맥스 대사가 해금됐어요', 'success');
-      }
-      return next;
-    });
+    const adding = !doneMissions.includes(id);
+    const next = adding ? [...doneMissions, id] : doneMissions.filter((x) => x !== id);
+    setDoneMissions(next);
+    persistMissions(next);
+    if (adding && next.length === 3) {
+      toast('퀘스트 3/3 완료! 오늘의 히든 클라이맥스 대사가 해금됐어요', 'success');
+    }
   };
   const luck = daily.luck;
   const birthPanelRef = useRef<HTMLElement>(null);
@@ -143,14 +143,16 @@ export const DailyFortuneTab: React.FC<Props> = ({
     setShowBirthForm(true);
     onBirthFormOpened?.();
     const t = window.setTimeout(() => {
-      birthPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      birthPanelRef.current?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
       birthPanelRef.current?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
     }, 120);
     return () => window.clearTimeout(t);
   }, [openBirthForm]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [year, setYear] = useState(override ? String(override.year) : '');
-  const [month, setMonth] = useState(override ? String(override.month) : '');
-  const [day, setDay] = useState(override ? String(override.day) : '');
+  const typedBirth = override?.lunar ?? override;
+  const [calendar, setCalendar] = useState<CalendarType>({ lunar: Boolean(override?.lunar), leap: Boolean(override?.lunar?.leap) });
+  const [year, setYear] = useState(typedBirth ? String(typedBirth.year) : '');
+  const [month, setMonth] = useState(typedBirth ? String(typedBirth.month) : '');
+  const [day, setDay] = useState(typedBirth ? String(typedBirth.day) : '');
   const [dateError, setDateError] = useState<{ field: 'year' | 'month' | 'day'; message: string } | null>(null);
 
   const activePrompt = daily.prompts[selectedToneIdx] ?? daily.prompts[0];
@@ -183,13 +185,18 @@ export const DailyFortuneTab: React.FC<Props> = ({
   const handleSubmitOverride = (e: React.FormEvent) => {
     e.preventDefault();
     // 창작 캐릭터는 미래 설정 생일도 허용 (엔진 지원 범위 1900~2100)
-    const res = validateBirthInput({ year, month, day }, ENGINE_MAX_DATE, ENGINE_MIN_YEAR);
+    const res = validateBirthInput(
+      { year, month, day },
+      ENGINE_MAX_DATE,
+      ENGINE_MIN_YEAR,
+      calendar.lunar ? { leap: isLeapSelected(calendar, year, month) } : undefined
+    );
     if (!res.ok) {
       setDateError({ field: res.field, message: res.message });
       return;
     }
     setDateError(null);
-    onSaveOverride({ year: res.year, month: res.month, day: res.day });
+    onSaveOverride({ year: res.year, month: res.month, day: res.day, ...(res.lunar && { lunar: res.lunar }) });
     setShowBirthForm(false);
   };
 
@@ -447,7 +454,7 @@ export const DailyFortuneTab: React.FC<Props> = ({
               if (m.mode === 'manual') {
                 toggleManualMission(m.id);
               } else if (!done && m.targetId) {
-                document.getElementById(m.targetId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                document.getElementById(m.targetId)?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
               }
             };
             return (
@@ -526,7 +533,7 @@ export const DailyFortuneTab: React.FC<Props> = ({
             </p>
             <p className="mt-0.5 text-xs text-fg-3">
               {override
-                ? `${override.year}.${override.month}.${override.day} 기준으로 계산 중이에요.`
+                ? `${override.lunar ? formatLunar(override.lunar) : `${override.year}.${override.month}.${override.day}`} 기준으로 계산 중이에요.`
                 : '공식 생일이 있다면 직접 지정할 수 있어요.'}
             </p>
           </div>
@@ -543,6 +550,16 @@ export const DailyFortuneTab: React.FC<Props> = ({
 
         <Collapse open={showBirthForm} id={`${formId}-form`}>
           <form onSubmit={handleSubmitOverride} noValidate className="mt-3 space-y-2.5 border-t border-line pt-3">
+            <CalendarTypeField
+              value={calendar}
+              onChange={(v) => {
+                setCalendar(v);
+                setDateError(null);
+              }}
+              year={year}
+              month={month}
+              day={day}
+            />
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
@@ -582,6 +599,7 @@ export const DailyFortuneTab: React.FC<Props> = ({
                     setYear('');
                     setMonth('');
                     setDay('');
+                    setCalendar({ lunar: false, leap: false });
                   }}
                   className="flex items-center justify-center gap-1 rounded-lg bg-surface-2 px-3 py-1.5 text-xs text-fg-2 transition-colors hover:bg-surface-3 hover:text-fg"
                 >

@@ -27,9 +27,13 @@ export interface FrameChatResult {
   reason?: 'no_bubbles';
 }
 
-export function readChatInFrame(): FrameChatResult {
+/** expectedOrigin: 이 출처의 프레임이 아니면 아무것도 읽지 않고 끝낸다 */
+export function readChatInFrame(expectedOrigin?: string): FrameChatResult {
   const doc = document;
   const win = window;
+  if (expectedOrigin && win.location.origin !== expectedOrigin) {
+    return { origin: win.location.origin, ok: false, turns: [], reason: 'no_bubbles' };
+  }
   const MAX_TURNS = 120;
 
   const alphaOf = (color: string): number => {

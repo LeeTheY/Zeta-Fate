@@ -20,6 +20,7 @@ import {
   BRANCHES,
   TEN_GOD_META,
 } from './manse';
+import { formatLunar, lunarToSolar } from './lunar';
 
 const TRAIT_KEYWORDS: Record<ElementKey, string[]> = {
   wood: [
@@ -62,107 +63,109 @@ export function hashString(input: string): number {
   return hash >>> 0;
 }
 
+const BIRTH_LABEL = '(?:생년월일|생일|출생일?|탄생일|birthday|b-?day|\\bbd)\\s*(?:은|는|이)?\\s*[:|：(\\-]?\\s*(?:[음양]력?(?:으로)?\\s*[.):]*\\s*)?';
+const Y4 = '(?<!\\d)((?:19|20)\\d{2})';
+const Y2 = '(?<!\\d)(\\d{2})';
+const MM = '(1[0-2]|0?[1-9])';
+const DD = '(3[01]|[12]\\d|0?[1-9])(?!\\d)';
+const MONTH_DAY = `(?:윤달?\\s*)?${MM}\\s*[월.\\-/]\\s*${DD}\\s*일?`;
+const BORN_SUFFIX = '\\s*(?:에\\s*)?(?:생(?!각|활|명)|출생|태어|이?\\s*생일)';
+
 /**
- * 자유 텍스트에서 생년월일 또는 월/일 추출 (한국어·영문 다양한 표기 대응 + 날짜 유효성 검증)
+ * 생일 표기 (위에서부터 먼저 맞는 것을 쓴다). '생일' 표시가 붙은 날짜가 본문 속 다른 날짜보다 항상 우선이고,
+ * 표시 없는 날짜는 프로필 칸처럼 따로 떨어져 있을 때만(예: "이름 / 1998.03.05 / 남자") 생일로 본다.
  */
+const BIRTH_PATTERNS: Array<{ re: RegExp; hasYear: boolean }> = [
+  { re: new RegExp(`${BIRTH_LABEL}${Y4}\\s*[년.\\-/]\\s*${MONTH_DAY}`, 'i'), hasYear: true },
+  { re: new RegExp(`${BIRTH_LABEL}${Y4}(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])(?!\\d)`, 'i'), hasYear: true },
+  { re: new RegExp(`${BIRTH_LABEL}${Y2}\\s*[년.\\-/]\\s*${MONTH_DAY}`, 'i'), hasYear: true },
+  { re: new RegExp(`${BIRTH_LABEL}${Y2}(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])(?!\\d)`, 'i'), hasYear: true },
+  { re: new RegExp(`${BIRTH_LABEL}${MONTH_DAY}`, 'i'), hasYear: false },
+  { re: new RegExp(`${BIRTH_LABEL}(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])(?!\\d)`, 'i'), hasYear: false },
+  { re: new RegExp(`${Y4}\\s*[년.\\-/]\\s*${MONTH_DAY}${BORN_SUFFIX}`), hasYear: true },
+  { re: new RegExp(`${Y2}\\s*[년.\\-/]\\s*${MONTH_DAY}${BORN_SUFFIX}`), hasYear: true },
+  { re: new RegExp(`(?<!\\d)(?:윤달?\\s*)?${MM}\\s*월\\s*${DD}\\s*일${BORN_SUFFIX}`), hasYear: false },
+  { re: new RegExp(`(?:^|[/|,·•(\\[])\\s*(?:[음양]력\\s*)?${Y4}\\s*[년.\\-/]\\s*${MONTH_DAY}\\s*(?:$|[/|,·•)\\]])`), hasYear: true },
+];
+
+/** 두 자리 연도는 30 이상이면 1900년대로 본다 */
+const toFullYear = (s: string) => (s.length === 4 ? Number(s) : Number(s) >= 30 ? 1900 + Number(s) : 2000 + Number(s));
+
+/** 날짜 앞뒤의 음력 표시. "3월 5일 (음력 2월 7일)"처럼 뒤에 음력 날짜가 따로 있으면 앞 날짜는 양력이다 */
+function isLunarMatch(text: string, m: RegExpMatchArray): boolean {
+  if (/양/.test(m[0])) return false;
+  return (
+    /음/.test(m[0]) ||
+    /음력\s*$/.test(text.slice(0, m.index)) ||
+    /^\s*(?:[([]?\s*음력(?!\s*(?:윤|\d))|[([]\s*음\s*[)\]])/.test(text.slice(m.index! + m[0].length))
+  );
+}
+
+/** 자유 텍스트에서 생년월일 또는 월/일 추출 (음력 표시 인식, 한국어·영문 표기 대응 + 날짜 유효성 검증) */
 export function parseBirthFromText(rawText: string): ParsedBirth | undefined {
   const text = (rawText ?? '').slice(0, 4000);
-  if (!text) return undefined;
-
-  const BIRTH_PREFIX = '(?:생일|출생|생년월일|탄생일|birthday|b-?day|bd)';
-
-  // 1) YYYY년 M월 D일 / YYYY.MM.DD / YYYY-MM-DD / YYYY/MM/DD (1900~2099)
-  const fullMatch = text.match(
-    new RegExp(
-      `(?:${BIRTH_PREFIX})?\\s*[:|：]?\\s*(19\\d{2}|20\\d{2})\\s*[년.\\-/]\\s*(1[0-2]|0?[1-9])\\s*[월.\\-/]\\s*(3[01]|[12]\\d|0?[1-9])\\s*일?`,
-      'i'
-    )
-  );
-  if (fullMatch) {
-    const year = Number(fullMatch[1]);
-    const month = Number(fullMatch[2]);
-    const day = Number(fullMatch[3]);
-    if (isValidSolarDate(year, month, day)) {
-      return { year, month, day };
+  for (const { re, hasYear } of BIRTH_PATTERNS) {
+    const m = text.match(re);
+    if (!m) continue;
+    const [month, day] = m.slice(hasYear ? 2 : 1).map(Number);
+    if (isLunarMatch(text, m)) {
+      const leap = m[0].includes('윤');
+      const y = hasYear ? toFullYear(m[1]) : undefined;
+      if (y ? !lunarToSolar(y, month, day, leap) : month > 12 || day > 30) continue;
+      return { ...(y && { year: y }), month, day, lunar: true, ...(leap && { leap }) };
     }
-  }
-
-  // 2) 생일: YY.MM.DD (2자리 연도 — 생일 키워드 필수)
-  const shortYearMatch = text.match(
-    new RegExp(
-      `${BIRTH_PREFIX}\\s*[:|：]?\\s*(\\d{2})[.\\-/](1[0-2]|0?[1-9])[.\\-/](3[01]|[12]\\d|0?[1-9])`,
-      'i'
-    )
-  );
-  if (shortYearMatch) {
-    const yy = Number(shortYearMatch[1]);
-    const year = yy >= 30 ? 1900 + yy : 2000 + yy;
-    const month = Number(shortYearMatch[2]);
-    const day = Number(shortYearMatch[3]);
-    if (isValidSolarDate(year, month, day)) {
-      return { year, month, day };
+    if (!hasYear) {
+      if (isValidSolarDate(2000, month, day)) return { month, day };
+      continue;
     }
+    const year = toFullYear(m[1]);
+    if (isValidSolarDate(year, month, day)) return { year, month, day };
   }
-
-  // 3) "생일: 3월 5일" / "Birthday: 03/05" / "B-day 12.25"
-  const mdMatch = text.match(
-    new RegExp(
-      `${BIRTH_PREFIX}\\s*[:|：]?\\s*(1[0-2]|0?[1-9])\\s*(?:월\\s*|[.\\-/])\\s*(3[01]|[12]\\d|0?[1-9])\\s*일?`,
-      'i'
-    )
-  );
-  if (mdMatch) {
-    const month = Number(mdMatch[1]);
-    const day = Number(mdMatch[2]);
-    if (isValidSolarDate(2000, month, day)) {
-      return { month, day };
-    }
-  }
-
-  // 4) "3월 5일생" / "3월 5일 출생" (키워드 없이 뒤 접미사로 명시된 경우)
-  const suffixMdMatch = text.match(
-    /(1[0-2]|0?[1-9])\s*월\s*(3[01]|[12]\d|0?[1-9])\s*일\s*(?:생|출생)/
-  );
-  if (suffixMdMatch) {
-    const month = Number(suffixMdMatch[1]);
-    const day = Number(suffixMdMatch[2]);
-    if (isValidSolarDate(2000, month, day)) {
-      return { month, day };
-    }
-  }
-
-  // 5) "생일: 0305" / "BD: 1225" (4자리 MMDD)
-  const mmddMatch = text.match(
-    new RegExp(`${BIRTH_PREFIX}\\s*[:|：]?\\s*(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])(?:\\b|[^0-9])`, 'i')
-  );
-  if (mmddMatch) {
-    const month = Number(mmddMatch[1]);
-    const day = Number(mmddMatch[2]);
-    if (isValidSolarDate(2000, month, day)) {
-      return { month, day };
-    }
-  }
-
   return undefined;
 }
 
-/**
- * 자유 텍스트에서 나이 추출 (예: 38세, 나이: 30살, 외형 30대)
- */
+const isHumanAge = (n: number) => n >= 10 && n <= 99;
+/** 지금 나이가 아니라 과거 시점·나이 차이·이용 등급을 말하는 표현 */
+const NOT_CURRENT_AGE = '(?!\\s*(?:때|부터|까지|무렵|이상|이하|미만|연상|연하|차이|터울|위|아래|어린|많|적))';
+const LABELED_AGE = /(?:나이|연령)\s*(?:은|는)?\s*[:|：\-]?\s*만?\s*(\d{1,4})(?![\d,]|\s*대)/;
+const AGE = new RegExp(`(?<![\\d,.])(\\d{1,4})\\s*(?:세(?!기|계|대)|살)${NOT_CURRENT_AGE}`, 'g');
+
+/** 자유 텍스트에서 나이 추출 (예: 38세, 나이: 30살, 외형 30대). '나이:' 표시가 있으면 그 값을 우선한다 */
 export function parseAgeFromText(rawText: string): number | undefined {
   const text = (rawText ?? '').slice(0, 4000);
-  if (!text) return undefined;
+  const labeled = text.match(LABELED_AGE);
+  if (labeled && isHumanAge(Number(labeled[1]))) return Number(labeled[1]);
+  if (!labeled) {
+    for (const m of text.matchAll(AGE)) {
+      if (isHumanAge(Number(m[1]))) return Number(m[1]);
+    }
+  }
+  const decade = text.match(/(?<!\d)([1-5]0)대/);
+  return decade ? Number(decade[1]) + 3 : undefined;
+}
 
-  const exactMatch = text.match(/(?:나이\s*[:|：]?\s*)?(\d{1,2})\s*(?:세(?!기)|살)/);
-  if (exactMatch) {
-    const age = Number(exactMatch[1]);
-    if (age >= 10 && age <= 99) return age;
+/** 다른 단어의 일부라서 뜻이 달라지는 경우 (앞 글자, 뒤 글자). '불안정·불성실'처럼 앞에 '불'이 붙는 것은 공통으로 거른다 */
+const OTHER_WORD: Record<string, { before?: RegExp; after?: RegExp }> = {
+  대지: { before: /기$/ },
+  회장: { before: /[도연]$/ },
+  판사: { before: /출$/ },
+  사장: { before: /공$/ },
+  자연: { after: /^스/ },
+  불길: { after: /^[한함하]/ },
+  대표: { after: /^[적작]/ },
+  어른: { after: /^거/ },
+};
+/** "다정하지 않다", "집착이 없는"처럼 바로 뒤에서 부정하는 표현 */
+const NEGATED = /^[가-힣]{0,2}(?:지\s*(?:도\s*)?(?:않|못)|\s*(?:없|아니|아닌))/;
+
+function hasKeyword(text: string, keyword: string): boolean {
+  const rule = OTHER_WORD[keyword];
+  for (let i = text.indexOf(keyword); i >= 0; i = text.indexOf(keyword, i + 1)) {
+    const before = text.slice(Math.max(0, i - 1), i);
+    const after = text.slice(i + keyword.length, i + keyword.length + 10);
+    if (before !== '불' && !rule?.before?.test(before) && !rule?.after?.test(after) && !NEGATED.test(after)) return true;
   }
-  const decadeMatch = text.match(/(?:외형\s*)?([1-5]0)대/);
-  if (decadeMatch) {
-    return Number(decadeMatch[1]) + 3;
-  }
-  return undefined;
+  return false;
 }
 
 const ELEMENT_STEM_INDICES: Record<ElementKey, [number, number]> = {
@@ -180,6 +183,9 @@ const ELEMENT_BRANCH_INDICES: Record<ElementKey, number[]> = {
   metal: [8, 9],
   water: [0, 11],
 };
+
+const dotDate = (d: { year: number; month: number; day: number }) =>
+  `${d.year}.${String(d.month).padStart(2, '0')}.${String(d.day).padStart(2, '0')}`;
 
 /**
  * 3단계 우선순위(직접 설정 > 프로필 생일 > 기질 추론)로 캐릭터 사주 생성
@@ -216,13 +222,15 @@ export function buildCharacterSaju(params: {
       month: override.month,
       day: override.day,
       source: 'user_override',
-      birthLabel: `${override.year}.${String(override.month).padStart(2, '0')}.${String(override.day).padStart(2, '0')} (직접 설정)`,
+      birthLabel: override.lunar
+        ? `${formatLunar(override.lunar)} (양력 ${dotDate(override)} · 직접 설정)`
+        : `${dotDate(override)} (직접 설정)`,
     });
   }
 
   // 다인 플롯에서 다른 인물 정보가 섞이지 않도록 캐릭터 개인 설명을 최우선으로 보고,
   // 개인 설명이 비어 있을 때만 플롯 제목·줄거리로 생일·나이를 보완한다.
-  const characterOwnText = `${safeName} ${safeDesc}`.trim();
+  const characterOwnText = `${safeName} / ${safeDesc}`;
   const sharedPlotText = `${(plotTitle ?? '').slice(0, 200)} ${(plotSummary ?? '').slice(0, 1000)}`.trim();
   const hasOwnDesc = safeDesc.trim().length > 0;
   const parsedBirth =
@@ -234,7 +242,27 @@ export function buildCharacterSaju(params: {
     parseAgeFromText(characterOwnText) ??
     (hasOwnDesc ? undefined : parseAgeFromText(sharedPlotText));
 
-  if (parsedBirth && isValidSolarDate(parsedBirth.year ?? 2000, parsedBirth.month, parsedBirth.day)) {
+  if (parsedBirth?.lunar) {
+    const { month, day, leap = false } = parsedBirth;
+    const year = parsedBirth.year ?? (parsedAge ? referenceYear - parsedAge : sameAgeYear);
+    // 연도를 추정했으면 그해에 윤달이나 30일이 없을 수 있다: 평달, 그다음 하루 앞날로 계산하고 라벨에 밝힌다
+    const used = [
+      { year, month, day, leap },
+      { year, month, day, leap: false },
+      { year, month, day: day - 1, leap: false },
+    ].find((d) => lunarToSolar(d.year, d.month, d.day, d.leap));
+    const solar = used && lunarToSolar(used.year, used.month, used.day, used.leap);
+    if (used && solar && isValidSolarDate(solar.year, solar.month, solar.day)) {
+      const basis = parsedBirth.year ? '' : parsedAge ? ` · ${parsedAge}세 기준` : ' · 나이 정보 없음 · 나와 동갑으로 계산';
+      return calculateSajuFromBirth({
+        ...solar,
+        source: 'profile_birth',
+        birthLabel: `${formatLunar(used)} (양력 ${dotDate(solar)}${basis})`,
+      });
+    }
+  }
+
+  if (parsedBirth && !parsedBirth.lunar && isValidSolarDate(parsedBirth.year ?? 2000, parsedBirth.month, parsedBirth.day)) {
     // 연도가 없으면 나이로, 나이도 없으면 사용자와 동갑으로 계산한다
     const sameAge = !parsedBirth.year && !parsedAge;
     const inferredYear = parsedBirth.year ?? (parsedAge ? referenceYear - parsedAge : sameAgeYear);
@@ -269,8 +297,8 @@ export function buildCharacterSaju(params: {
   // 다인 플롯에서도 캐릭터별 고유 성향이 또렷하게 구분되도록 한다.
   (Object.keys(TRAIT_KEYWORDS) as ElementKey[]).forEach((el) => {
     for (const kw of TRAIT_KEYWORDS[el]) {
-      const inOwn = characterOwnText.includes(kw);
-      const inPlot = !inOwn && sharedPlotText.includes(kw);
+      const inOwn = hasKeyword(characterOwnText, kw);
+      const inPlot = !inOwn && hasKeyword(sharedPlotText, kw);
       if (inOwn) {
         scores[el] += 3;
         if (!matchedKeywords.includes(kw)) matchedKeywords.push(kw);
@@ -284,20 +312,21 @@ export function buildCharacterSaju(params: {
   const seed = hashString(`${plotId || 'plot'}::${safeName}`);
   const keys: ElementKey[] = ['wood', 'fire', 'earth', 'metal', 'water'];
 
-  const sortedElements = [...keys].sort((a, b) => {
-    if (scores[b] !== scores[a]) return scores[b] - scores[a];
-    return mod(seed + keys.indexOf(b) * 17, 11) - mod(seed + keys.indexOf(a) * 17, 11);
-  });
+  // 동점은 오행마다 따로 뽑은 해시로 가른다 (한쪽 오행으로 쏠리지 않게)
+  const tieBreak = Object.fromEntries(
+    keys.map((el) => [el, hashString(`${el}::${plotId || 'plot'}::${safeName}`)])
+  ) as Record<ElementKey, number>;
+  const sortedElements = [...keys].sort((a, b) => scores[b] - scores[a] || tieBreak[b] - tieBreak[a]);
 
   const primaryEl = sortedElements[0];
   const secondaryEl = sortedElements[1];
 
   const yinHits =
-    YIN_KEYWORDS.filter((k) => characterOwnText.includes(k)).length * 2 +
-    YIN_KEYWORDS.filter((k) => !characterOwnText.includes(k) && sharedPlotText.includes(k)).length;
+    YIN_KEYWORDS.filter((k) => hasKeyword(characterOwnText, k)).length * 2 +
+    YIN_KEYWORDS.filter((k) => !hasKeyword(characterOwnText, k) && hasKeyword(sharedPlotText, k)).length;
   const yangHits =
-    YANG_KEYWORDS.filter((k) => characterOwnText.includes(k)).length * 2 +
-    YANG_KEYWORDS.filter((k) => !characterOwnText.includes(k) && sharedPlotText.includes(k)).length;
+    YANG_KEYWORDS.filter((k) => hasKeyword(characterOwnText, k)).length * 2 +
+    YANG_KEYWORDS.filter((k) => !hasKeyword(characterOwnText, k) && hasKeyword(sharedPlotText, k)).length;
   const isYin = yinHits === yangHits ? (seed & 1) === 1 : yinHits > yangHits;
 
   // 60갑자는 천간·지지 인덱스의 홀짝이 같아야 성립한다 (갑축·갑미 같은 조합은 존재하지 않음)

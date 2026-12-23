@@ -1,44 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeChrome } from '../../test/fakeChrome';
 import type { HistoryEntry } from '../types';
-
-/** chrome.storage의 sync·local 영역과 onChanged를 흉내 낸 가짜 */
-function fakeChrome() {
-  const listeners: Array<(c: Record<string, unknown>, area: string) => void> = [];
-  const makeArea = (name: string) => {
-    const data: Record<string, unknown> = {};
-    return {
-      data,
-      async get(keys: string[] | null) {
-        const list = keys ?? Object.keys(data);
-        return Object.fromEntries(list.filter((k) => k in data).map((k) => [k, structuredClone(data[k])]));
-      },
-      async set(items: Record<string, unknown>) {
-        Object.assign(data, structuredClone(items));
-        listeners.forEach((l) => l(Object.fromEntries(Object.keys(items).map((k) => [k, {}])), name));
-      },
-      async remove(keys: string[]) {
-        keys.forEach((k) => delete data[k]);
-        listeners.forEach((l) => l(Object.fromEntries(keys.map((k) => [k, {}])), name));
-      },
-    };
-  };
-  const sync = makeArea('sync');
-  const local = makeArea('local');
-  return {
-    sync,
-    local,
-    chrome: {
-      storage: {
-        sync,
-        local,
-        onChanged: {
-          addListener: (l: (typeof listeners)[number]) => listeners.push(l),
-          removeListener: (l: (typeof listeners)[number]) => listeners.splice(listeners.indexOf(l), 1),
-        },
-      },
-    },
-  };
-}
 
 const entry = (key: string, updatedAt: number, extra: Partial<HistoryEntry> = {}): HistoryEntry => ({
   key,
@@ -119,6 +81,22 @@ describe('기기 간 동기화 저장', () => {
     expect((await storage.loadHistory()).map((e) => e.key)).toEqual(['p1::A']); // 데모는 옮기지 않음
     expect(await storage.loadOverrides()).toEqual({ 'p1::A': { year: 1990, month: 1, day: 1 } });
     expect(fake.local.data).toEqual({});
+  });
+
+  it('플롯 여러 개를 동시에 캐시해도 하나도 잃지 않는다', async () => {
+    const plot = (id: string) => ({ plotId: id, title: id, summary: '', url: 'u', pageType: 'plot', extractedAt: 1, characters: [{ id: 'c', name: id }] }) as never;
+    await Promise.all(['p1', 'p2', 'p3'].map((id) => storage.cachePlotContext(plot(id))));
+    expect(Object.keys(fake.local.data.zeta_saju_plot_cache as object).sort()).toEqual(['p1', 'p2', 'p3']);
+  });
+
+  it('플롯 캐시는 최근 25개까지만 남긴다', async () => {
+    for (let i = 0; i < 27; i++) {
+      await storage.cachePlotContext({ plotId: `p${i}`, title: `t${i}`, summary: '', url: 'u', pageType: 'plot', extractedAt: i, characters: [{ id: 'c', name: 'n' }] } as never);
+    }
+    const cache = fake.local.data.zeta_saju_plot_cache as object;
+    expect(Object.keys(cache)).toHaveLength(25);
+    expect(cache).not.toHaveProperty('p0');
+    expect(cache).toHaveProperty('p26');
   });
 
   it('이미 다른 기기의 생일이 sync에 있으면 이 기기의 예전 생일로 덮어쓰지 않는다', async () => {

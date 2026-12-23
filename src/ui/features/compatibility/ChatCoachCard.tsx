@@ -4,7 +4,7 @@ import type { ElementKey } from '../../../shared/types';
 import { APPROACH_OPTIONS } from '../../../engine/reactionSimulator';
 import { CHAT_LOG_MAX_CHARS, coachChat, splitChatLog, type ChatTurn, type Speaker } from '../../../engine/chatCoach';
 import { SAMPLE_CHATS, type PartnerCue, type SpeechRegister } from '../../../engine/coachLines';
-import { josa } from '../../../shared/korean';
+import { hasBatchim, josa } from '../../../shared/korean';
 import { SHORT_NOTICE } from '../../../shared/notices';
 import { ApproachEmblem } from '../../components/SajuIcons';
 import { CopyButton, Panel, Segmented, SectionTitle } from '../../components/ui';
@@ -16,10 +16,26 @@ interface Props {
   characterElement: ElementKey;
   /** 같은 플롯의 다른 캐릭터 이름 (다인 플롯에서 코칭 대상이 아닌 말을 가려낸다) */
   otherNames?: string[];
+  contextUrl: string;
+  session: { current: CoachSession | null };
+}
+
+/** 탭을 옮겼다 돌아와도 이어서 보도록 패널 메모리에만 두는 값 (저장소에는 쓰지 않는다) */
+export interface CoachSession {
+  draft: string;
+  rawTurns: ChatTurn[] | null;
+  source: 'paste' | 'room';
+  follow: boolean;
+  followNote: string;
+  room: RoomTab | null;
+  registerOverride: SpeechRegister | null;
+  manual: Map<string, Speaker>;
 }
 
 /** 자동 이어 보기: 채팅방을 다시 읽는 간격 */
 const FOLLOW_MS = 4000;
+/** 연속으로 이만큼 못 읽으면 지금 코칭이 예전 대화 기준이라고 알린다 */
+const FOLLOW_FAIL_LIMIT = 3;
 /** 직접 바꾼 화자를 기억할 열쇠: 앞 80자 + 같은 문장이 몇 번째로 나왔는지 (반복 문장끼리 섞이지 않게) */
 function turnKeys(list: ChatTurn[]): string[] {
   const seen = new Map<string, number>();
@@ -50,19 +66,23 @@ const QUICK_SITUATIONS: Array<{ cue: Exclude<PartnerCue, 'neutral'>; label: stri
   { cue: 'cold', label: '차가워졌어요', sample: (c) => `${c}\n*한숨을 쉬며 차갑게 시선을 돌린다.* "오늘은 이만 얘기하죠."` },
 ];
 
-export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, characterElement, otherNames = [] }) => {
-  const [draft, setDraft] = useState('');
-  const [rawTurns, setRawTurns] = useState<ChatTurn[] | null>(null);
-  const [source, setSource] = useState<'paste' | 'room'>('paste');
+export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, characterElement, otherNames = [], contextUrl, session }) => {
+  const saved = session.current;
+  const [draft, setDraft] = useState(saved?.draft ?? '');
+  const [rawTurns, setRawTurns] = useState<ChatTurn[] | null>(saved?.rawTurns ?? null);
+  const [source, setSource] = useState<'paste' | 'room'>(saved?.source ?? 'paste');
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState('');
-  const [follow, setFollow] = useState(true);
-  const [followNote, setFollowNote] = useState('');
-  const room = useRef<RoomTab | null>(null);
+  const [follow, setFollow] = useState(saved?.follow ?? true);
+  const [followNote, setFollowNote] = useState(saved?.followNote ?? '');
+  const room = useRef<RoomTab | null>(saved?.room ?? null);
   const [lineIdx, setLineIdx] = useState(0);
-  const [registerOverride, setRegisterOverride] = useState<SpeechRegister | null>(null);
+  const [registerOverride, setRegisterOverride] = useState<SpeechRegister | null>(saved?.registerOverride ?? null);
   /** 사용자가 직접 바꾼 화자 (자동 이어 보기로 다시 읽어도 유지) */
-  const manual = useRef(new Map<string, Speaker>());
+  const manual = useRef(saved?.manual ?? new Map<string, Speaker>());
+  useEffect(() => {
+    session.current = { draft, rawTurns, source, follow, followNote, room: room.current, registerOverride, manual: manual.current };
+  });
   const importable = canImportChat();
   const names = useMemo(() => ({ partnerName: characterName, otherNames }), [characterName, otherNames]);
 
@@ -124,7 +144,7 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
     setImporting(true);
     setImportError('');
     // 권한 요청은 클릭 제스처 안에서 바로 일어나야 해서 다른 await보다 먼저 부른다
-    const result = await importChatFromZetaTab(names);
+    const result = await importChatFromZetaTab(names, contextUrl);
     setImporting(false);
     if (result.ok) {
       manual.current.clear();
@@ -145,6 +165,7 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
     if (source !== 'room' || !follow || !rawTurns || !pinned) return;
     let stopped = false;
     let inFlight = false;
+    let failures = 0;
     const tick = async () => {
       if (document.hidden || inFlight) return;
       inFlight = true;
@@ -152,13 +173,20 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
         const result = await readZetaRoom(names, pinned);
         if (stopped) return;
         if (!result.ok) {
-          if (result.reason === 'room_changed') {
+          failures += 1;
+          if (result.reason === 'room_changed' || result.reason === 'denied') {
             setFollow(false);
-            setFollowNote('');
-            setImportError(CHAT_IMPORT_MESSAGE.room_changed);
+            setFollowNote(
+              result.reason === 'denied'
+                ? '채팅창 읽기 권한이 꺼져 따라가기를 멈췄어요'
+                : '채팅방이 닫히거나 바뀌어 따라가기를 멈췄어요'
+            );
+          } else if (failures >= FOLLOW_FAIL_LIMIT) {
+            setFollowNote('새 대화를 읽지 못하고 있어요. 마지막으로 읽은 대화 기준이에요');
           }
           return;
         }
+        failures = 0;
         setFollowNote('');
         setRawTurns((prev) => {
           const sig = (list: ChatTurn[] | null) => (list ?? []).map((t) => `${t.speaker}:${t.name ?? ''}:${t.text}`).join('|');
@@ -324,13 +352,16 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
               <div className="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2">
                 <p className="flex items-center gap-1.5 text-xs text-fg-2">
                   <Radio className={`h-3.5 w-3.5 ${follow ? 'text-success' : 'text-fg-4'}`} aria-hidden="true" />
-                  {follow ? followNote || '이 채팅방의 새 메시지를 몇 초마다 다시 읽어요' : '자동 따라가기를 멈췄어요'}
+                  {followNote || (follow ? '이 채팅방의 새 메시지를 몇 초마다 다시 읽어요' : '자동 따라가기를 멈췄어요')}
                 </p>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={follow}
-                  onClick={() => setFollow((v) => !v)}
+                  onClick={() => {
+                    setFollowNote('');
+                    setFollow((v) => !v);
+                  }}
                   className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
                 >
                   {follow ? '따라가기 멈추기' : '따라가기 켜기'}
@@ -340,7 +371,8 @@ export const ChatCoachCard: React.FC<Props> = ({ selfName, characterName, charac
 
             {report.lastSpeakerOther && (
               <p className="rounded-xl bg-well px-3 py-2 text-xs leading-relaxed text-fg-3">
-                마지막으로 답한 캐릭터는 <span className="font-semibold text-fg-2">{report.lastSpeakerOther}</span>예요.{' '}
+                마지막으로 답한 캐릭터는 <span className="font-semibold text-fg-2">{report.lastSpeakerOther}</span>
+                {hasBatchim(report.lastSpeakerOther) ? '이에요' : '예요'}.{' '}
                 {josa(report.lastSpeakerOther, '을/를')} 기준으로 보려면 위 캐릭터 목록에서 {josa(report.lastSpeakerOther, '을/를')} 골라 주세요.
               </p>
             )}

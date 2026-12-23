@@ -1,4 +1,7 @@
 import { isValidSolarDate, seoulDate } from '../engine/manse';
+import { lunarToSolar } from '../engine/lunar';
+import { hashString } from '../engine/traitMapper';
+import type { LunarDate, UserBirthInput } from './types';
 
 export const MIN_BIRTH_YEAR = 1920;
 /** 닉네임을 비웠을 때 쓰는 이름 — 제타에서 플롯을 이끄는 쪽이라 '주인공' */
@@ -19,18 +22,25 @@ export function getDefaultAdultBirth(now: Date = new Date()): { year: number; mo
   return { year: adultYear, month, day: Math.min(day, maxDay) };
 }
 
+/** 도감 점수가 지금 생일로 계산된 것인지 비교하는 짧은 식별값 (닉네임은 점수와 무관해 뺀다) */
+export function birthKey(b: UserBirthInput): string {
+  return hashString([b.year, b.month, b.day, b.hour, b.minute ?? 0, Boolean(b.solarTimeCorrection)].join('/')).toString(36);
+}
+
 export type BirthValidationResult =
-  | { ok: true; year: number; month: number; day: number }
+  | { ok: true; year: number; month: number; day: number; lunar?: LunarDate }
   | { ok: false; field: 'year' | 'month' | 'day'; message: string };
 
 /**
  * 사용자 생년월일 입력 검증.
+ * 음력이면(lunar) 양력으로 바꾼 날짜와 입력한 음력을 함께 돌려준다.
  * 연도 상한은 하드코딩하지 않고 `now` 기준 올해로 계산하며, 미래 날짜는 거부한다.
  */
 export function validateBirthInput(
   raw: { year: string; month: string; day: string },
   now: Date = new Date(),
-  minYear: number = MIN_BIRTH_YEAR
+  minYear: number = MIN_BIRTH_YEAR,
+  lunar?: { leap: boolean }
 ): BirthValidationResult {
   const maxYear = now.getFullYear();
   if (raw.year.trim() === '' || raw.month.trim() === '' || raw.day.trim() === '') {
@@ -64,19 +74,20 @@ export function validateBirthInput(
   if (!Number.isInteger(month) || month < 1 || month > 12) {
     return { ok: false, field: 'month', message: '월은 1~12 사이로 입력해 주세요.' };
   }
-  if (!Number.isInteger(day) || !isValidSolarDate(year, month, day)) {
+  const solar = lunar ? lunarToSolar(year, month, day, lunar.leap) : { year, month, day };
+  if (!solar || !isValidSolarDate(solar.year, solar.month, solar.day)) {
     return {
       ok: false,
       field: 'day',
-      message: `${month}월에는 ${day}일이 없어요. 날짜를 다시 확인해 주세요.`,
+      message: `${lunar ? `음력 ${lunar.leap ? '윤' : ''}` : ''}${month}월에는 ${day}일이 없어요. 날짜를 다시 확인해 주세요.`,
     };
   }
 
-  const birth = new Date(year, month - 1, day);
+  const birth = new Date(solar.year, solar.month - 1, solar.day);
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   if (birth.getTime() > today.getTime()) {
     return { ok: false, field: 'day', message: '아직 오지 않은 날짜예요. 생일을 다시 확인해 주세요.' };
   }
 
-  return { ok: true, year, month, day };
+  return { ok: true, ...solar, lunar: lunar && { year, month, day, leap: lunar.leap } };
 }

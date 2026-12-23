@@ -70,6 +70,15 @@ export interface SajuProfile {
   };
 }
 
+/** 사용자가 입력한 음력 날짜 */
+export interface LunarDate {
+  year: number;
+  month: number;
+  day: number;
+  leap: boolean;
+}
+
+/** year·month·day는 언제나 양력이다. 음력으로 입력했으면 원래 값을 lunar에 함께 둔다 */
 export interface UserBirthInput {
   name: string;
   year: number;
@@ -80,12 +89,16 @@ export interface UserBirthInput {
   minute?: number;
   /** 한국 서울 경도(동경 127°) 기준 진태양시 보정(−32분) 적용 여부 */
   solarTimeCorrection?: boolean;
+  lunar?: LunarDate;
 }
 
+/** 소개글에 적힌 그대로의 생일. lunar이면 연·월·일이 음력이다 */
 export interface ParsedBirth {
   year?: number;
   month: number;
   day: number;
+  lunar?: boolean;
+  leap?: boolean;
 }
 
 export interface ExtractedCharacter {
@@ -233,10 +246,14 @@ export interface HistoryEntry {
   characterDayLabel: string;
   source: SajuSource;
   updatedAt: number;
+  /** 점수를 계산할 때 쓴 내 생일의 식별값 (생일을 바꾸면 달라진다. 이전 버전 기록에는 없음) */
+  selfKey?: string;
 }
 
+/** year·month·day는 언제나 양력이다 */
 export interface CharacterBirthOverride {
   year: number;
   month: number;
   day: number;
+  lunar?: LunarDate;
 }

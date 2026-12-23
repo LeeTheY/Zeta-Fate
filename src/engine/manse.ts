@@ -353,7 +353,7 @@ function sanitizeDateArgs(year: number, month: number, day: number): [number, nu
  * 입력은 한국 시계 시각(KST)이다. 서머타임(1948–51·1955–60·1987–88)과 UTC+8:30 시기(1954–61)를
  * 브라우저 내장 시간대 데이터(Intl, Asia/Seoul)로 풀어 실제 UTC 순간을 구한다.
  * - 년·월 경계(절입)는 UTC 순간으로 비교한다.
- * - 일·시 기둥은 그해의 '표준시'(1월 기준 오프셋, 서머타임 제거) 시계로 본다. 지역 경도 보정(약 −32분)은 하지 않는다.
+ * - 일·시 기둥은 그날의 '표준시'(서머타임만 제거) 시계로 본다. 서울 경도 보정은 사용자가 고를 때만 한다.
  */
 const MINUTE = 60_000;
 const SEOUL_OFFSET_CACHE = new Map<number, number>();
@@ -384,7 +384,20 @@ export interface BirthMoment {
   std: { year: number; month: number; day: number; hour: number; minute: number };
 }
 
-/** 한국 시계 시각 → 출생 순간. 시간을 모르면 정오로 가정한다. solarTimeCorrection=true이면 서울 경도(−32분)를 시주/일주 표준시에 반영한다. */
+/** 한국 표준시가 +8:30이던 기간 (1954-03-21 0시 ~ 1961-08-10 0시) */
+const KST_830_START = Date.UTC(1954, 2, 20, 15, 0);
+const KST_830_END = Date.UTC(1961, 7, 9, 15, 30);
+/** 서울 경도(동경 127°)의 지방평균태양시 오프셋(분). +9:00 시기에는 표준시보다 32분, +8:30 시기에는 2분 느리다 */
+const SEOUL_SOLAR_OFFSET = 127 * 4;
+
+/** 서머타임을 뺀 그 순간의 표준시 오프셋(분) */
+function standardOffsetMinutes(utcMs: number, year: number): number {
+  if (utcMs >= KST_830_START && utcMs < KST_830_END) return 510;
+  // 그해 1월에는 서머타임이 없으므로 1월 오프셋이 표준시다. 연중에 표준시가 돌아온 1961년만 예외
+  return year === 1961 ? 540 : seoulOffsetMinutes(Date.UTC(year, 0, 15, 3));
+}
+
+/** 한국 시계 시각 → 출생 순간. 시간을 모르면 정오로 가정한다. solarTimeCorrection=true이면 일주·시주를 서울 지방평균태양시로 본다. */
 export function toBirthMoment(
   year: number,
   month: number,
@@ -400,9 +413,8 @@ export function toBirthMoment(
   // 오프셋은 순간에 따라 달라지므로 두 번 맞춘다 (서머타임 전환 시각 대응)
   let utcMs = wallMs - 540 * MINUTE;
   for (let i = 0; i < 2; i++) utcMs = wallMs - seoulOffsetMinutes(utcMs) * MINUTE;
-  const stdOffset = seoulOffsetMinutes(Date.UTC(y, 0, 15, 3));
-  const longitudeShift = solarTimeCorrection ? -32 : 0;
-  const std = new Date(utcMs + (stdOffset + longitudeShift) * MINUTE);
+  const offset = solarTimeCorrection ? SEOUL_SOLAR_OFFSET : standardOffsetMinutes(utcMs, y);
+  const std = new Date(utcMs + offset * MINUTE);
   return {
     utcMs,
     std: {

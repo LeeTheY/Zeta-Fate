@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { importChatFromZetaTab, toChatTurns } from '../chatImport';
+import { importChatFromZetaTab, readZetaRoom, toChatTurns } from '../chatImport';
 
 const NAMES = { partnerName: '유기사', otherNames: ['밥풀'] };
+const ROOM_URL = 'https://zeta-ai.io/ko/rooms/abc';
 
 function stubChrome(opts: { optional?: string[]; request?: () => Promise<boolean> }) {
   const request = vi.fn(opts.request ?? (async () => true));
@@ -20,7 +21,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('채팅 가져오기 권한 요청', () => {
   it('설치된 매니페스트에 선택 권한이 없으면 창을 시도하지 않고 새로 불러오라고 안내한다', async () => {
     const request = stubChrome({ optional: undefined });
-    expect(await importChatFromZetaTab(NAMES)).toEqual({ ok: false, reason: 'reload_needed' });
+    expect(await importChatFromZetaTab(NAMES, ROOM_URL)).toEqual({ ok: false, reason: 'reload_needed' });
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -32,18 +33,41 @@ describe('채팅 가져오기 권한 요청', () => {
       },
     });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(await importChatFromZetaTab(NAMES)).toEqual({ ok: false, reason: 'reload_needed' });
+    expect(await importChatFromZetaTab(NAMES, ROOM_URL)).toEqual({ ok: false, reason: 'reload_needed' });
   });
 
   it('권한 창에서 거부하면 denied', async () => {
     stubChrome({ optional: ['https://frame.pingpong.ai/*'], request: async () => false });
-    expect(await importChatFromZetaTab(NAMES)).toEqual({ ok: false, reason: 'denied' });
+    expect(await importChatFromZetaTab(NAMES, ROOM_URL)).toEqual({ ok: false, reason: 'denied' });
   });
 
   it('허용하면 채팅방 탭을 읽으러 간다 (대화가 없으면 not_found)', async () => {
     const request = stubChrome({ optional: ['https://frame.pingpong.ai/*'] });
-    expect(await importChatFromZetaTab(NAMES)).toEqual({ ok: false, reason: 'not_found' });
+    expect(await importChatFromZetaTab(NAMES, ROOM_URL)).toEqual({ ok: false, reason: 'not_found' });
     expect(request).toHaveBeenCalledWith({ origins: ['https://frame.pingpong.ai/*'] });
+  });
+});
+
+describe('다른 방의 대화를 섞지 않기', () => {
+  it('패널에 보이는 캐릭터의 채팅방이 아니면 읽지 않는다', async () => {
+    stubChrome({ optional: ['https://frame.pingpong.ai/*'] });
+    expect(await importChatFromZetaTab(NAMES, 'https://zeta-ai.io/ko/rooms/other')).toEqual({ ok: false, reason: 'room_mismatch' });
+    expect(await importChatFromZetaTab(NAMES, 'https://zeta-ai.io/ko/plots/p1/profile')).toEqual({ ok: false, reason: 'room_mismatch' });
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+  });
+
+  it('따라가기는 권한이 없거나 처음 그 방이 아니면 읽지 않는다', async () => {
+    const contains = vi.fn(async () => false);
+    const executeScript = vi.fn(async () => []);
+    vi.stubGlobal('chrome', {
+      permissions: { request: vi.fn(), contains },
+      scripting: { executeScript },
+      tabs: { get: vi.fn(async () => ({ id: 1, url: 'https://zeta-ai.io/ko/rooms/zzz' })) },
+    });
+    expect(await readZetaRoom(NAMES, { tabId: 1, url: ROOM_URL })).toEqual({ ok: false, reason: 'denied' });
+    contains.mockResolvedValue(true);
+    expect(await readZetaRoom(NAMES, { tabId: 1, url: ROOM_URL })).toEqual({ ok: false, reason: 'room_changed' });
+    expect(executeScript).not.toHaveBeenCalled();
   });
 });
 

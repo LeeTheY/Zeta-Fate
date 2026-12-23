@@ -44,6 +44,32 @@ describe('splitChatLog', () => {
   });
 });
 
+describe('splitChatLog 이름표 변형', () => {
+  const split = (raw: string, otherNames?: string[]) =>
+    splitChatLog(raw, { partnerName: NAME, otherNames }).map((t) => [t.speaker, t.text]);
+
+  it('굵게 표시한 이름표를 인식한다', () => {
+    const expected = [['partner', '뭐 해요?'], ['me', '그냥 있어요.']];
+    expect(split('**서도혁**: 뭐 해요?\n**나**: 그냥 있어요.')).toEqual(expected);
+    expect(split('**서도혁:** 뭐 해요?\n**나:** 그냥 있어요.')).toEqual(expected);
+  });
+
+  it('성을 뗀 이름표도 같은 캐릭터로 본다', () => {
+    expect(split('도혁: 뭐 해요?\n나: 그냥 있어요.')).toEqual([['partner', '뭐 해요?'], ['me', '그냥 있어요.']]);
+  });
+
+  it('성을 뗀 이름이 다른 캐릭터와 겹치면 추측하지 않는다', () => {
+    const turns = splitChatLog('도혁: 뭐 해요?\n나: 그냥 있어요.', { partnerName: NAME, otherNames: ['김도혁'] });
+    expect(turns[0].name).toBeUndefined();
+  });
+
+  it('이름표 없이 짧은 말만 오가면 번갈아 말했고, 답을 고민 중이니 마지막은 캐릭터 말로 본다', () => {
+    const turns = splitChatLog('뭐 해?\n그냥 있어\n심심하다\n나올래?', { partnerName: NAME });
+    expect(turns.map((t) => t.speaker)).toEqual(['me', 'partner', 'me', 'partner']);
+    expect(turns.every((t) => t.guessed)).toBe(true);
+  });
+});
+
 describe('classifyApproach', () => {
   it('말투 키워드로 태도를 고른다', () => {
     expect(classifyApproach('괜찮아요? 밥은 먹었어요?')).toBe('warm');
