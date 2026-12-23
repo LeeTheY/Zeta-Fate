@@ -125,6 +125,35 @@ describe('Zeta DOM Extractor (Real zeta-ai.io Structure Regression Tests)', () =
     expect(ctx.plotId).toBe('room-123');
   });
 
+  it('falls back to semantic header title and avatar in room page when data-testid attributes are removed', () => {
+    const doc = parseHtml(`
+      <html>
+        <head><title>zeta</title></head>
+        <body>
+          <header class="top-bar">
+            <button type="button">뒤로</button>
+            <a href="/ko/plots/plot-xyz/profile">
+              <img src="https://cdn.example.com/room-avatar.png" alt="프로필" />
+              <h2>백하진</h2>
+            </a>
+            <button type="button">더보기</button>
+          </header>
+          <main>채팅 영역</main>
+        </body>
+      </html>
+    `);
+
+    const ctx = extractZetaContextFromDoc(
+      doc,
+      'https://zeta-ai.io/ko/rooms/room-456',
+      '/ko/rooms/room-456'
+    );
+
+    expect(ctx.pageType).toBe('room');
+    expect(ctx.title).toBe('백하진');
+    expect(ctx.imageUrl).toBe('https://cdn.example.com/room-avatar.png');
+  });
+
   it('handles empty plot DOM, deduplicates duplicate character names, and caps character count at 12', () => {
     const emptyDoc = parseHtml('<html><body></body></html>');
     const emptyCtx = extractZetaContextFromDoc(

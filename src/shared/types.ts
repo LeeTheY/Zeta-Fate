@@ -120,6 +120,10 @@ export interface ZetaPlotContext {
   characters: ExtractedCharacter[];
   extractedAt: number;
   isDemo?: boolean;
+  /** 상세 페이지 캐시 없이 채팅방 제목·아바타만으로 즉시 연결한 컨텍스트 */
+  isRoomFallback?: boolean;
+  /** 사용자가 직접 이름·성격·생일을 입력해 만든 수동 캐릭터 컨텍스트 */
+  isCustom?: boolean;
   /** 데모 전환 칩에 쓰는 짧은 이름 */
   shortLabel?: string;
 }

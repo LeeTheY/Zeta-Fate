@@ -86,4 +86,14 @@ describe('readChatInFrame', () => {
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('no_bubbles');
   });
+
+  it('허용 출처 배열을 넘기면 목록에 포함된 프레임(예: zeta-ai.io 본체)에서도 대화를 읽는다', () => {
+    mount(`
+      <div style="${BUBBLE}" data-rect="10,10,250,50">어서 와요.</div>
+      <div style="${MINE}" data-rect="200,60,390,100">반가워요!</div>
+    `);
+    const currentOrigin = window.location.origin;
+    expect(readChatInFrame(['https://frame.pingpong.ai', currentOrigin]).ok).toBe(true);
+    expect(readChatInFrame(['https://frame.pingpong.ai', 'https://other.example.com']).ok).toBe(false);
+  });
 });

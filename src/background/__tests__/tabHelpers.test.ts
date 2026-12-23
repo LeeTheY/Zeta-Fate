@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isZetaUrl, matchCachedPlotByTitle, mergeRoomWithCachedPlot } from '../tabHelpers';
+import { buildRoomFallbackContext, isZetaUrl, matchCachedPlotByTitle, mergeRoomWithCachedPlot } from '../tabHelpers';
 import type { ZetaPlotContext } from '../../shared/types';
 
 function makePlot(plotId: string, title: string, extractedAt: number): ZetaPlotContext {
@@ -90,5 +90,46 @@ describe('mergeRoomWithCachedPlot', () => {
     expect(merged.url).toBe('https://zeta-ai.io/ko/rooms/room-99');
     expect(merged.characters).toHaveLength(1);
     expect(merged.extractedAt).toBe(3000);
+  });
+});
+
+describe('buildRoomFallbackContext', () => {
+  it('캐시 없는 채팅방이어도 방 제목과 헤더 이미지로 즉시 쓸 수 있는 간편 연결 컨텍스트를 만든다', () => {
+    const room: ZetaPlotContext = {
+      plotId: 'room-77',
+      title: '강태무',
+      imageUrl: 'https://cdn.example.com/taemu.png',
+      summary: '현재 채팅방에서 플레이 중입니다.',
+      url: 'https://zeta-ai.io/ko/rooms/room-77',
+      pageType: 'room',
+      characters: [],
+      extractedAt: 2000,
+    };
+    const fallback = buildRoomFallbackContext(room, 2500);
+    expect(fallback).not.toBeNull();
+    expect(fallback?.plotId).toBe('__room__:room-77');
+    expect(fallback?.isRoomFallback).toBe(true);
+    expect(fallback?.characters).toEqual([
+      {
+        id: '__room__:room-77-char-0',
+        name: '강태무',
+        description: '',
+        imageUrl: 'https://cdn.example.com/taemu.png',
+      },
+    ]);
+  });
+
+  it('방 제목이 비어 있거나 기본 대체값이면 가짜 캐릭터를 만들지 않고 null을 반환한다', () => {
+    const untitled: ZetaPlotContext = {
+      plotId: 'room-empty',
+      title: '   ',
+      summary: '',
+      url: 'https://zeta-ai.io/ko/rooms/room-empty',
+      pageType: 'room',
+      characters: [],
+      extractedAt: 1,
+    };
+    expect(buildRoomFallbackContext(untitled)).toBeNull();
+    expect(buildRoomFallbackContext({ ...untitled, title: '제타 캐릭터' })).toBeNull();
   });
 });

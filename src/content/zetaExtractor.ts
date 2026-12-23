@@ -1,5 +1,13 @@
+/**
+ * @file 제타 웹 페이지 DOM 추출기 (content.js 단일 IIFE 번들)
+ * - 상세 페이지(/plots/<id>)에서 제목·소개·등장인물 카드·생일·나이 추출
+ * - 채팅방(/rooms/<id>)에서 상단 헤더 제목 추출 (상세 정보는 서비스 워커가 캐시와 병합)
+ * - 제타 셀렉터 변경 시 수정 위치: extractPlotTitleFromDoc / extractCharactersFromDoc / findRoomTitleElement
+ */
 import type { ExtractedCharacter, ZetaPlotContext } from '../shared/types';
 import { parseAgeFromText, parseBirthFromText } from '../engine/traitMapper';
+
+// #region 페이지 판별 & 제목·소개 추출
 
 function cleanText(text: string | null | undefined): string {
   return (text ?? '').replace(/\s+/g, ' ').trim();
@@ -72,7 +80,9 @@ export function extractIntroSummaryFromDoc(doc: Document): string {
   const metaDesc = doc.querySelector<HTMLMetaElement>('meta[name="description"]')?.content ?? '';
   return cleanText(metaDesc).slice(0, 300);
 }
+// #endregion
 
+// #region 등장인물 카드 추출 (다인·웹툰·소개글 fallback)
 /**
  * 카드 내부에서 이름 요소를 제외한 모든 상세 텍스트(태그·배지·여러 문단·목록)를 누락 없이 추출한다.
  */
@@ -205,13 +215,45 @@ export function extractCharactersFromDoc(
 
   return characters;
 }
+// #endregion
+
+// #region 통합 컨텍스트 조립 (테스트 진입점: extractZetaContextFromDoc)
+const HEADER_ACTION_LABEL = /^(뒤로|뒤로가기|이전|닫기|메뉴|더보기|설정|공유|신고|홈|채팅|프로필|zeta)$/i;
 
 function findRoomTitleElement(doc: Document): Element | null {
-  return (
+  const direct =
     doc.querySelector('[data-testid="chat-header-profile"] span') ??
     doc.querySelector('button[aria-label="Open plot profile"] span') ??
-    doc.querySelector('[data-testid="scene-header"] span.title16')
+    doc.querySelector('[data-testid="scene-header"] span.title16');
+  if (direct && cleanText(direct.textContent)) return direct;
+
+  // data-testid가 바뀐 빌드 대비: 상단 header 영역 안의 플롯 링크·제목 요소를 2차로 탐색
+  const headers = Array.from(doc.querySelectorAll('header, [role="banner"]'));
+  for (const header of headers) {
+    if (header.closest('[data-sentry-component="PlotBasic"]')) continue;
+    const candidates = Array.from(
+      header.querySelectorAll('a[href*="/plots/"] h1, a[href*="/plots/"] h2, a[href*="/plots/"] span, h1, h2, [class*="title"]')
+    );
+    const hit = candidates.find((el) => {
+      const t = cleanText(el.textContent);
+      return t.length >= 1 && t.length <= 40 && !HEADER_ACTION_LABEL.test(t);
+    });
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function findRoomAvatarUrl(doc: Document): string | undefined {
+  const imgs = Array.from(
+    doc.querySelectorAll<HTMLImageElement>(
+      '[data-testid="chat-header-profile"] img, button[aria-label="Open plot profile"] img, header a[href*="/plots/"] img, [data-testid="scene-header"] img, header img'
+    )
   );
+  for (const img of imgs) {
+    const src = img.currentSrc || img.getAttribute('src') || '';
+    if (src && !src.startsWith('data:')) return src;
+  }
+  return undefined;
 }
 
 export function extractZetaContextFromDoc(doc: Document, href: string, pathname: string): ZetaPlotContext {
@@ -219,10 +261,13 @@ export function extractZetaContextFromDoc(doc: Document, href: string, pathname:
 
   if (pageType === 'room') {
     const roomTitleEl = findRoomTitleElement(doc);
-    const title = cleanText(roomTitleEl?.textContent) || extractPlotTitleFromDoc(doc);
+    const docTitle = cleanText(doc.title.replace(/^\s*zeta\s*$/i, '').replace(/\s*[-|]\s*zeta.*$/i, ''));
+    const title = cleanText(roomTitleEl?.textContent) || docTitle;
+    const imageUrl = findRoomAvatarUrl(doc);
     return {
       plotId: id,
       title,
+      ...(imageUrl ? { imageUrl } : {}),
       summary: '현재 채팅방에서 플레이 중입니다.',
       url: href,
       pageType: 'room',
@@ -282,7 +327,9 @@ export function extractZetaContextFromDoc(doc: Document, href: string, pathname:
 export function extractCurrentZetaPage(): ZetaPlotContext {
   return extractZetaContextFromDoc(document, window.location.href, window.location.pathname);
 }
+// #endregion
 
+// #region 브라우저 런타임 리스너 & SPA 화면 전환 감지
 // 브라우저 확장 content script 환경에서만 리스너 등록 (Vitest 테스트 환경 보호)
 if (typeof window !== 'undefined' && typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
   const win = window as Window & { __zetaFateCleanup?: () => void };
@@ -397,3 +444,4 @@ if (typeof window !== 'undefined' && typeof chrome !== 'undefined' && chrome.run
     }
   };
 }
+// #endregion

@@ -1,4 +1,5 @@
 import type { ZetaPlotContext } from '../shared/types';
+import { ROOM_FALLBACK_PREFIX } from '../shared/history';
 
 /**
  * URL이 실제 제타(zeta-ai.io) 호스트인지 검증한다.
@@ -56,5 +57,38 @@ export function mergeRoomWithCachedPlot(
     pageType: 'room',
     url: roomCtx.url,
     extractedAt: now,
+  };
+}
+
+/**
+ * 상세 페이지 캐시가 없는 채팅방이어도 방 제목과 헤더 이미지가 있으면
+ * 즉시 궁합·운세·대화 코칭을 쓸 수 있는 간편 연결 컨텍스트를 만든다.
+ */
+export function buildRoomFallbackContext(
+  roomCtx: ZetaPlotContext,
+  now: number = Date.now()
+): ZetaPlotContext | null {
+  const title = (roomCtx.title ?? '').trim();
+  if (!title || title === '제타 캐릭터' || title === '제타 메인' || /^zeta$/i.test(title)) {
+    return null;
+  }
+  const plotId = roomCtx.plotId.startsWith(ROOM_FALLBACK_PREFIX)
+    ? roomCtx.plotId
+    : `${ROOM_FALLBACK_PREFIX}${roomCtx.plotId}`;
+  return {
+    ...roomCtx,
+    plotId,
+    title,
+    pageType: 'room',
+    isRoomFallback: true,
+    extractedAt: now,
+    characters: [
+      {
+        id: `${plotId}-char-0`,
+        name: title.slice(0, 32),
+        description: '',
+        ...(roomCtx.imageUrl ? { imageUrl: roomCtx.imageUrl } : {}),
+      },
+    ],
   };
 }

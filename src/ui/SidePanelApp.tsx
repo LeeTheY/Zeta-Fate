@@ -1,3 +1,9 @@
+/**
+ * @file Chrome Side Panel 최상위 앱 셸
+ * - 제타 탭 컨텍스트 수신(자동 푸시·수동 동기화) 및 기기 간 sync 스토리지 변경 구독
+ * - 내 사주 · 등장인물 궁합 순위 · KST 오늘의 운세 파생 계산
+ * - 상단 헤더(쉽게/명리 토글 · 동기화) 및 3개 탭(궁합 분석 / 오늘의 운세 / 내 사주·도감) 라우팅
+ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Compass, HeartHandshake, RefreshCw } from 'lucide-react';
 import type {
@@ -29,6 +35,7 @@ import { evaluateCompatibility } from '../engine/compatibility';
 import { generateDailyFortune } from '../engine/promptGenerator';
 import { UserBirthSetup } from './features/onboarding/UserBirthSetup';
 import { BootSkeleton, EmptyState } from './features/onboarding/EmptyState';
+import { CustomCharacterForm } from './features/onboarding/CustomCharacterForm';
 import { CompatibilityTab, type RankedCharacterItem } from './features/compatibility/CompatibilityTab';
 import type { CoachSession } from './features/compatibility/ChatCoachCard';
 import { DailyFortuneTab } from './features/daily/DailyFortuneTab';
@@ -70,6 +77,7 @@ export const SidePanelApp: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabKey>('compat');
   const [plainMode, setPlainMode] = useState<boolean>(true);
   const [loadingPage, setLoadingPage] = useState(false);
+  const [showCustomForm, setShowCustomForm] = useState(false);
   const tabRefs = useRef<Record<TabKey, HTMLButtonElement | null>>({ compat: null, daily: null, my: null });
 
   const currentPlotId = useRef<string | null>(null);
@@ -83,6 +91,7 @@ export const SidePanelApp: React.FC = () => {
     return found;
   };
 
+  // #region 제타 탭 동기화 & 스토리지 구독
   const applyContext = useCallback((ctx: ZetaPlotContext) => {
     const prevPlotId = currentPlotId.current;
     currentPlotId.current = ctx.plotId;
@@ -119,6 +128,8 @@ export const SidePanelApp: React.FC = () => {
           if (manual) {
             if (res.status === 'synced') {
               toast(`‘${nextCtx.title}’ 캐릭터를 불러왔어요`, 'success');
+            } else if (res.status === 'room_quick') {
+              toast(`‘${nextCtx.title}’ 채팅방 제목으로 간편 연결했어요`, 'success');
             } else if (res.status === 'room_uncached') {
               toast(`‘${res.roomTitle || '이 채팅방'}’의 상세 프로필을 먼저 한 번 열어 주세요`, 'error');
             } else if (res.status === 'zeta_home') {
@@ -194,7 +205,9 @@ export const SidePanelApp: React.FC = () => {
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener(listener);
   }, [applyContext]);
+  // #endregion
 
+  // #region 사주 · 궁합 순위 · 일운 파생 상태
   const userSaju = useMemo(() => {
     if (!userInput) return null;
     return calculateSajuFromBirth({
@@ -281,7 +294,9 @@ export const SidePanelApp: React.FC = () => {
       characterName: selectedItem.character.name,
     });
   }, [userSaju, selectedItem, todayKey]);
+  // #endregion
 
+  // #region 탭 전환 & 생일 저장 핸들러
   // 궁합 카드의 "생일 입력" 안내에서 넘어오면 운세 탭의 생일 입력칸을 펼친 채로 연다
   const [birthFormRequested, setBirthFormRequested] = useState(false);
 
@@ -329,6 +344,7 @@ export const SidePanelApp: React.FC = () => {
 
   const pickDemo = (demo: ZetaPlotContext) => {
     applyContext(demo);
+    setShowCustomForm(false);
     window.scrollTo({ top: 0 });
   };
 
@@ -342,17 +358,23 @@ export const SidePanelApp: React.FC = () => {
 
   const statusLabel = unlinkedRoom
     ? `연결 안 된 채팅방 · ${unlinkedRoom}`
+    : context?.isCustom
+    ? `직접 입력 · ${context.title}`
     : context?.isDemo
     ? '예시 캐릭터 체험 중'
+    : context?.isRoomFallback
+    ? `간편 연결 · ${context.title}`
     : context?.pageType === 'room'
     ? `채팅방 연동 · ${context.title}`
     : context?.pageType === 'plot'
     ? `인식됨 · ${context.title}`
     : 'zeta-ai.io 연결 대기 중';
-  const isLive = Boolean(context && !context.isDemo && !unlinkedRoom);
+  const isLive = Boolean(context && !context.isDemo && !context.isCustom && !context.isRoomFallback && !unlinkedRoom);
+  // #endregion
 
   return (
     <div className="flex min-h-screen flex-col bg-ink text-fg">
+      {/* 1. 상단 고정 헤더 & 탭 메뉴 */}
       <header className="sticky top-0 z-30 border-b border-line bg-ink/90 px-4 pt-3 backdrop-blur-md">
         <div className="flex items-center justify-between gap-2 pb-3">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -363,7 +385,11 @@ export const SidePanelApp: React.FC = () => {
                 <span
                   aria-hidden="true"
                   className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                    isLive ? 'bg-success shadow-[0_0_0_3px_rgb(52_211_153/0.18)]' : context?.isDemo || unlinkedRoom ? 'bg-warning' : 'bg-fg-4'
+                    isLive
+                      ? 'bg-success shadow-[0_0_0_3px_rgb(52_211_153/0.18)]'
+                      : context?.isDemo || context?.isCustom || context?.isRoomFallback || unlinkedRoom
+                      ? 'bg-warning'
+                      : 'bg-fg-4'
                   }`}
                 />
                 <span className="truncate">{statusLabel}</span>
@@ -440,6 +466,7 @@ export const SidePanelApp: React.FC = () => {
         )}
       </header>
 
+      {/* 2. 탭별 메인 화면 */}
       <main
         className="flex-1 p-4"
         id="tab-panel"
@@ -447,10 +474,44 @@ export const SidePanelApp: React.FC = () => {
         aria-labelledby={showMain ? `tab-${activeTab}` : undefined}
       >
         {showMain && unlinkedRoom && activeTab !== 'my' && (
-          <p role="status" className="mb-4 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed text-fg-2">
-            ‘{unlinkedRoom}’ 채팅방은 아직 연결되지 않았어요. 이 캐릭터의 상세 페이지를 한 번 열어 주세요.
-            {context && ` 아래는 이전에 본 ‘${context.title}’ 결과예요.`}
-          </p>
+          <div role="status" className="mb-4 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed text-fg-2">
+            <p>
+              ‘{unlinkedRoom}’ 채팅방은 아직 연결되지 않았어요. 이 캐릭터의 상세 페이지를 한 번 열어 주거나{' '}
+              <button
+                type="button"
+                onClick={() => setShowCustomForm((v) => !v)}
+                className="font-semibold text-primary-soft underline underline-offset-2 hover:text-fg"
+              >
+                직접 입력
+              </button>
+              으로 바로 볼 수 있어요.
+              {context && ` 아래는 이전에 본 ‘${context.title}’ 결과예요.`}
+            </p>
+          </div>
+        )}
+        {showMain && !unlinkedRoom && context?.isRoomFallback && activeTab !== 'my' && (
+          <div role="status" className="mb-4 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2.5 text-xs leading-relaxed text-fg-2">
+            <p>
+              ‘{context.title}’ 채팅방 제목으로 간편 연결했어요. 캐릭터 상세 페이지를 한 번 열면 세부 설정과 다인 캐릭터까지 반영돼요.{' '}
+              <button
+                type="button"
+                onClick={() => setShowCustomForm((v) => !v)}
+                className="font-semibold text-primary-soft underline underline-offset-2 hover:text-fg"
+              >
+                설정 직접 입력
+              </button>
+            </p>
+          </div>
+        )}
+        {showMain && showCustomForm && activeTab !== 'my' && (
+          <div className="mb-4 rounded-2xl border border-line-strong bg-surface p-3.5">
+            <p className="mb-2.5 text-xs font-bold text-fg">캐릭터 직접 입력</p>
+            <CustomCharacterForm
+              initial={context}
+              onApply={pickDemo}
+              onCancel={() => setShowCustomForm(false)}
+            />
+          </div>
         )}
         {!booted ? (
           <BootSkeleton />
@@ -513,10 +574,11 @@ export const SidePanelApp: React.FC = () => {
           </div>
         )}
 
-        {showMain && context?.isDemo && activeTab !== 'my' && (
+        {/* 3. 예시 캐릭터 전환 바 & 하단 유의사항 */}
+        {showMain && (context?.isDemo || context?.isCustom) && activeTab !== 'my' && (
           <div className="mt-5 rounded-2xl border border-dashed border-line-strong p-3">
             <p className="mb-2 text-xs text-fg-3">
-              다른 예시로 바꿔보기 · 실제 제타 페이지를 열고 <strong className="text-fg-2">동기화</strong>를 누르면
+              다른 예시나 직접 입력으로 바꿔보기 · 실제 제타 페이지를 열고 <strong className="text-fg-2">동기화</strong>를 누르면
               그 캐릭터로 전환돼요
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -535,6 +597,18 @@ export const SidePanelApp: React.FC = () => {
                   {d.shortLabel ?? d.title}
                 </button>
               ))}
+              <button
+                type="button"
+                aria-pressed={Boolean(context.isCustom) || showCustomForm}
+                onClick={() => setShowCustomForm((v) => !v)}
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                  context.isCustom || showCustomForm
+                    ? 'bg-primary text-white'
+                    : 'bg-surface text-fg-3 hover:bg-surface-2 hover:text-fg'
+                }`}
+              >
+                {context.isCustom ? '직접 입력 수정' : '+ 직접 입력'}
+              </button>
             </div>
           </div>
         )}
