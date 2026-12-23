@@ -1,3 +1,9 @@
+/**
+ * @file 사주 궁합 점수 · 해설 · 삼각관계 대사 계산 엔진
+ * - 궁합 가중치 조정 및 새 가감점 규칙 추가: COMPAT_WEIGHTS / evaluateCompatibility
+ *   (배점 변경 시 compatibilityWeights.test.ts 및 README 배점표도 함께 갱신)
+ * - 일운(dailyLuck.ts)에서 함께 쓰는 합·충 판정: branchRelation / isStemHarmony
+ */
 import { DEFAULT_SELF_NAME } from '../shared/birthValidation';
 import type {
   CompatibilityQA,
@@ -10,6 +16,7 @@ import type {
 import { josa } from '../shared/korean';
 import { calculateTenGod, ELEMENT_META } from './manse';
 
+// #region 오행 생극 · 합충 상수 & 궁합 배점표 (COMPAT_WEIGHTS)
 const GENERATES: Record<ElementKey, ElementKey> = {
   wood: 'fire',
   fire: 'earth',
@@ -93,7 +100,9 @@ const W = COMPAT_WEIGHTS;
 function clampScore(n: number, min = 45, max = 99): number {
   return Math.max(min, Math.min(max, Math.round(n)));
 }
+// #endregion
 
+// #region 궁합 종합 평가 (evaluateCompatibility)
 export function evaluateCompatibility(
   self: SajuProfile,
   partner: SajuProfile,
@@ -475,7 +484,9 @@ export function evaluateCompatibility(
     trianglePrompt,
   };
 }
+// #endregion
 
+// #region 일운 공용 지지·천간 관계 헬퍼
 /* ───────── 일운(오늘의 운세)에서도 쓰는 합·충 판정 ───────── */
 
 export type BranchRelation = 'same' | 'clash' | 'harmony' | 'wonjin' | 'trine' | 'none';
@@ -495,3 +506,4 @@ export function branchRelation(a: string, b: string): BranchRelation {
 export function isStemHarmony(a: string, b: string): boolean {
   return STEM_HARMONY_PAIRS.has(a + b);
 }
+// #endregion

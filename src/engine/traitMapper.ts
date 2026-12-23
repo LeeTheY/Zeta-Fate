@@ -1,3 +1,9 @@
+/**
+ * @file 창작 캐릭터 3단계 사주 산출 엔진 (직접 입력 > 프로필 생일·나이 파싱 > 설정 키워드 추론)
+ * - 새 캐릭터 속성 키워드 추가: TRAIT_KEYWORDS / YIN_KEYWORDS / YANG_KEYWORDS
+ * - 새 생일·나이 표기 패턴 추가: BIRTH_PATTERNS / parseBirthFromText / parseAgeFromText
+ * - 캐릭터 사주 생성 진입점: buildCharacterSaju
+ */
 import type {
   CharacterBirthOverride,
   ElementKey,
@@ -22,6 +28,7 @@ import {
 } from './manse';
 import { formatLunar, lunarToSolar } from './lunar';
 
+// #region 오행·음양 키워드 사전 (새 캐릭터 속성 키워드 추가 위치)
 const TRAIT_KEYWORDS: Record<ElementKey, string[]> = {
   wood: [
     '다정', '온화', '순애', '성장', '소년', '청춘', '학원', '선배', '후배', '봄날', '봄바람',
@@ -62,7 +69,9 @@ export function hashString(input: string): number {
   }
   return hash >>> 0;
 }
+// #endregion
 
+// #region 프로필 텍스트 생일·나이 파서 (새 날짜 표기 추가 위치)
 const BIRTH_LABEL = '(?:생년월일|생일|출생일?|탄생일|birthday|b-?day|\\bbd)\\s*(?:은|는|이)?\\s*[:|：(\\-]?\\s*(?:[음양]력?(?:으로)?\\s*[.):]*\\s*)?';
 const Y4 = '(?<!\\d)((?:19|20)\\d{2})';
 const Y2 = '(?<!\\d)(\\d{2})';
@@ -143,7 +152,9 @@ export function parseAgeFromText(rawText: string): number | undefined {
   const decade = text.match(/(?<!\d)([1-5]0)대/);
   return decade ? Number(decade[1]) + 3 : undefined;
 }
+// #endregion
 
+// #region 3단계 캐릭터 사주 생성 (buildCharacterSaju)
 /** 다른 단어의 일부라서 뜻이 달라지는 경우 (앞 글자, 뒤 글자). '불안정·불성실'처럼 앞에 '불'이 붙는 것은 공통으로 거른다 */
 const OTHER_WORD: Record<string, { before?: RegExp; after?: RegExp }> = {
   대지: { before: /기$/ },
@@ -391,3 +402,4 @@ export function buildCharacterSaju(params: {
     birthLabel: parsedAge ? `${parsedAge}세 기준` : '나이 정보 없음 · 띠는 나와 동갑으로 계산',
   };
 }
+// #endregion

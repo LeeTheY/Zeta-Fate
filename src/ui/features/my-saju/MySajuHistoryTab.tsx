@@ -1,3 +1,8 @@
+/**
+ * @file [탭 3] 내 사주·도감 화면
+ * - 내 관계 성향 요약 카드(해시태그 · 오행 분포 바 · 지장간/신강·신약 4기둥 원국)
+ * - 수집한 인연 도감(전체/80점+/밀당 필터 · 점수순/최근순 정렬 · 개별/전체 삭제)
+ */
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, Crown, Edit3, ExternalLink, Trash2, X } from 'lucide-react';
 import { formatLunar } from '../../../engine/lunar';
@@ -37,6 +42,7 @@ export const MySajuHistoryTab: React.FC<Props> = ({
   // 개별 삭제 확인 중인 항목 (한 번에 하나만)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
 
+  // #region 내 사주 요약 & 인연 도감 필터·정렬 계산
   const dayMeta = ELEMENT_META[userSaju.dayMaster.stemElement];
   const totalElements = Object.values(userSaju.elementCounts).reduce((a, b) => a + b, 0) || 1;
 
@@ -72,6 +78,7 @@ export const MySajuHistoryTab: React.FC<Props> = ({
       : sort === 'score'
       ? [...sortHistory(current, sort), ...sortHistory(history.filter(isOutdated), sort)]
       : sortHistory(history, sort);
+  // #endregion
 
   return (
     <div className="space-y-4">
