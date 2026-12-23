@@ -13,6 +13,7 @@ import { FateCardDeck } from './FateCardDeck';
 import { SpotlightCard } from '../../components/SpotlightCard';
 import { CharacterAvatar, Collapse, CopyButton, Panel, Segmented, SectionTitle } from '../../components/ui';
 import { useToast } from '../../components/Toast';
+import { prefersReducedMotion } from '../../hooks';
 
 interface Props {
   character: ExtractedCharacter;
@@ -115,26 +116,23 @@ export const DailyFortuneTab: React.FC<Props> = ({
     }
   };
   const completeMission = (id: string, label: string) => {
-    setDoneMissions((prev) => {
-      if (prev.includes(id)) return prev;
-      const next = [...prev, id];
-      persistMissions(next);
-      toast(
-        next.length === 3 ? '퀘스트 3/3 완료! 오늘의 히든 클라이맥스 대사가 해금됐어요' : `미션 자동 달성: ${label}`,
-        'success'
-      );
-      return next;
-    });
+    if (doneMissions.includes(id)) return;
+    const next = [...doneMissions, id];
+    setDoneMissions(next);
+    persistMissions(next);
+    toast(
+      next.length === 3 ? '퀘스트 3/3 완료! 오늘의 히든 클라이맥스 대사가 해금됐어요' : `미션 자동 달성: ${label}`,
+      'success'
+    );
   };
   const toggleManualMission = (id: string) => {
-    setDoneMissions((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
-      persistMissions(next);
-      if (!prev.includes(id) && next.length === 3) {
-        toast('퀘스트 3/3 완료! 오늘의 히든 클라이맥스 대사가 해금됐어요', 'success');
-      }
-      return next;
-    });
+    const adding = !doneMissions.includes(id);
+    const next = adding ? [...doneMissions, id] : doneMissions.filter((x) => x !== id);
+    setDoneMissions(next);
+    persistMissions(next);
+    if (adding && next.length === 3) {
+      toast('퀘스트 3/3 완료! 오늘의 히든 클라이맥스 대사가 해금됐어요', 'success');
+    }
   };
   const luck = daily.luck;
   const birthPanelRef = useRef<HTMLElement>(null);
@@ -143,7 +141,7 @@ export const DailyFortuneTab: React.FC<Props> = ({
     setShowBirthForm(true);
     onBirthFormOpened?.();
     const t = window.setTimeout(() => {
-      birthPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      birthPanelRef.current?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
       birthPanelRef.current?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
     }, 120);
     return () => window.clearTimeout(t);
@@ -447,7 +445,7 @@ export const DailyFortuneTab: React.FC<Props> = ({
               if (m.mode === 'manual') {
                 toggleManualMission(m.id);
               } else if (!done && m.targetId) {
-                document.getElementById(m.targetId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                document.getElementById(m.targetId)?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
               }
             };
             return (

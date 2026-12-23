@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Lock } from 'lucide-react';
 import type { UserBirthInput } from '../../../shared/types';
 import { getDefaultAdultBirth, MIN_BIRTH_YEAR, validateBirthInput } from '../../../shared/birthValidation';
@@ -49,12 +49,26 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
     initial?.minute !== undefined ? String(initial.minute) : '0'
   );
   const [exactTimeMode, setExactTimeMode] = useState(
-    Boolean(initial?.minute || initial?.solarTimeCorrection)
+    // 12간지 목록에 없는 시(홀수 시)도 정확 입력으로 열어야 저장한 값이 그대로 보인다
+    Boolean(initial?.minute || initial?.solarTimeCorrection || (initial?.hour ?? 0) % 2)
   );
   const [solarTimeCorrection, setSolarTimeCorrection] = useState(
     Boolean(initial?.solarTimeCorrection)
   );
   const [error, setError] = useState<{ field: Field; message: string } | null>(null);
+
+  // 수정 화면으로 바뀌면 누른 버튼이 사라지므로 포커스를 제목으로 옮긴다
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const isEdit = Boolean(initial);
+  useEffect(() => {
+    if (isEdit) titleRef.current?.focus();
+  }, [isEdit]);
+
+  const toggleExactTime = () => {
+    // 같은 시진의 대표 시로 맞춘다 (13시 → 미시 14)
+    if (exactTimeMode && hourStr !== '') setHourStr(String((Math.floor((Number(hourStr) + 1) / 2) * 2) % 24));
+    setExactTimeMode((v) => !v);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,11 +108,6 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
   const numericMonth = /^\d{1,2}$/.test(month) && Number(month) >= 1 && Number(month) <= 12 ? Number(month) : defaultBirth.month;
   const dayCount = new Date(numericYear, numericMonth, 0).getDate();
   const days = useMemo(() => range(1, dayCount, '일'), [dayCount]);
-  useEffect(() => {
-    if (/^\d+$/.test(day) && Number(day) > dayCount) {
-      setDay(String(dayCount));
-    }
-  }, [day, dayCount]);
 
   const toWheelValue = (field: DateField, raw: string): number | null => {
     if (!/^\d+$/.test(raw)) return null;
@@ -137,7 +146,8 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
         ariaLabel={`태어난 ${label}`}
         options={options}
         value={toWheelValue(field, value)}
-        restValue={defaultBirth[field]}
+        // 그 달에 없는 날(2월 31일)은 값을 바꾸지 않고 다이얼만 마지막 날에 세워 둔다. 저장할 때 검증이 알려 준다
+        restValue={field === 'day' ? Math.min(Number(day) || defaultBirth.day, dayCount) : defaultBirth[field]}
         onChange={(v) => {
           setter(String(v));
           if (error?.field === field) setError(null);
@@ -153,7 +163,7 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
       <div className="mb-5 flex items-center gap-3">
         <ZetaSajuLogo className="h-10 w-10 shrink-0" />
         <div>
-          <h2 id={`${id}-title`} className="text-title font-bold text-fg">
+          <h2 ref={titleRef} tabIndex={-1} id={`${id}-title`} className="text-title font-bold text-fg">
             {initial ? '내 생년월일 수정' : '내 생년월일 설정'}
           </h2>
           <p className="text-xs text-fg-3">한 번만 입력하면 제타 캐릭터와의 궁합이 자동으로 열려요.</p>
@@ -204,7 +214,7 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
             </label>
             <button
               type="button"
-              onClick={() => setExactTimeMode((v) => !v)}
+              onClick={toggleExactTime}
               className="text-micro font-semibold text-primary-soft hover:underline"
             >
               {exactTimeMode ? '12간지 시간대로 고르기' : '정확한 시·분 입력'}

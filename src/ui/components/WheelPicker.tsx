@@ -77,6 +77,12 @@ export const WheelPicker: React.FC<Props> = ({
     return clamped;
   };
 
+  /** 연속 입력(휠을 빠르게 여러 번)에서도 한 칸씩 정확히 쌓이도록, 렌더를 기다리지 않는 목표 칸 */
+  const target = useRef(shownIndex);
+  useEffect(() => {
+    target.current = shownIndex;
+  }, [shownIndex]);
+
   const handleScroll = () => {
     if (programmatic.current) return;
     window.clearTimeout(settleTimer.current);
@@ -84,15 +90,11 @@ export const WheelPicker: React.FC<Props> = ({
     settleTimer.current = window.setTimeout(() => {
       const el = ref.current;
       if (!el) return;
-      commit(Math.round(el.scrollTop / ITEM_H));
+      // 선택지가 줄어 브라우저가 스크롤을 당긴 경우는 사용자의 선택이 아니다
+      const i = Math.round(el.scrollTop / ITEM_H);
+      if (i !== target.current) commit(i);
     }, 90);
   };
-
-  /** 연속 입력(휠을 빠르게 여러 번)에서도 한 칸씩 정확히 쌓이도록, 렌더를 기다리지 않는 목표 칸 */
-  const target = useRef(shownIndex);
-  useEffect(() => {
-    target.current = shownIndex;
-  }, [shownIndex]);
 
   const step = (delta: number) => {
     const i = commit(target.current + delta);
