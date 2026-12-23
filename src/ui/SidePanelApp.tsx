@@ -20,7 +20,7 @@ import {
   onSyncedDataChanged,
 } from '../shared/storage';
 import { DEMO_PLOTS } from '../shared/demoPlots';
-import { DEFAULT_SELF_NAME } from '../shared/birthValidation';
+import { birthKey, DEFAULT_SELF_NAME } from '../shared/birthValidation';
 import { buildHistoryEntry, computeTieAwareRanks, nextSelectedCharId } from '../shared/history';
 import { josa } from '../shared/korean';
 import { calculateSajuFromBirth, seoulDate } from '../engine/manse';
@@ -30,6 +30,7 @@ import { generateDailyFortune } from '../engine/promptGenerator';
 import { UserBirthSetup } from './features/onboarding/UserBirthSetup';
 import { BootSkeleton, EmptyState } from './features/onboarding/EmptyState';
 import { CompatibilityTab, type RankedCharacterItem } from './features/compatibility/CompatibilityTab';
+import type { CoachSession } from './features/compatibility/ChatCoachCard';
 import { DailyFortuneTab } from './features/daily/DailyFortuneTab';
 import { MySajuHistoryTab } from './features/my-saju/MySajuHistoryTab';
 import { NoticeFooter } from './components/NoticeFooter';
@@ -44,6 +45,18 @@ const TABS: Array<{ key: TabKey; label: string; icon: typeof HeartHandshake }> =
   { key: 'daily', label: '오늘의 운세', icon: Compass },
   { key: 'my', label: '내 사주·도감', icon: BookOpen },
 ];
+
+/** 이 시간 넘게 머문 캐릭터만 도감에 남긴다 (페이지 이동 중 스쳐 간 결과가 기기 간 동기화되지 않게) */
+const HISTORY_DWELL_MS = 1200;
+
+/** 이 패널이 열린 창 번호. 다른 창의 제타 탭 소식과 구분한다 */
+const panelWindowId = async (): Promise<number | undefined> => {
+  try {
+    return (await chrome.windows.getCurrent()).id;
+  } catch {
+    return undefined;
+  }
+};
 
 export const SidePanelApp: React.FC = () => {
   const toast = useToast();
@@ -60,11 +73,21 @@ export const SidePanelApp: React.FC = () => {
   const tabRefs = useRef<Record<TabKey, HTMLButtonElement | null>>({ compat: null, daily: null, my: null });
 
   const currentPlotId = useRef<string | null>(null);
+  /** 지금 열린 채팅방이 상세 페이지를 연 적 없는 방이면 그 제목 (화면의 캐릭터는 이전 것) */
+  const [unlinkedRoom, setUnlinkedRoom] = useState<string | null>(null);
+  /** 플롯별 대화 코칭 상태. 원문은 저장하지 않으므로 메모리에만 둔다 */
+  const coachSessions = useRef(new Map<string, { current: CoachSession | null }>());
+  const coachSessionFor = (plotId: string) => {
+    const found = coachSessions.current.get(plotId) ?? { current: null };
+    coachSessions.current.set(plotId, found);
+    return found;
+  };
 
   const applyContext = useCallback((ctx: ZetaPlotContext) => {
     const prevPlotId = currentPlotId.current;
     currentPlotId.current = ctx.plotId;
     setContext(ctx);
+    setUnlinkedRoom(null);
     // 같은 플롯을 다시 불러오면 고른 캐릭터를 유지하고, 새 플롯이면 null(= 궁합 1위 자동 선택)
     setSelectedCharId((prev) => nextSelectedCharId(prevPlotId, prev, ctx));
   }, []);
@@ -80,13 +103,19 @@ export const SidePanelApp: React.FC = () => {
 
       try {
         const [res] = await Promise.all([
-          chrome.runtime.sendMessage({ type: 'FORCE_REFRESH_ZETA_TAB' }),
+          panelWindowId().then((windowId) => chrome.runtime.sendMessage({ type: 'FORCE_REFRESH_ZETA_TAB', windowId })),
           minSpin,
         ]);
+
+        if (manual && res?.status === 'page_loading') {
+          toast('제타 페이지를 아직 불러오는 중이에요. 잠시 뒤 다시 눌러 주세요');
+          return;
+        }
 
         if (res?.ok && res.context && res.context.characters?.length > 0) {
           const nextCtx = res.context as ZetaPlotContext;
           applyContext(nextCtx);
+          if (res.status === 'room_uncached') setUnlinkedRoom(res.roomTitle || '이 채팅방');
           if (manual) {
             if (res.status === 'synced') {
               toast(`‘${nextCtx.title}’ 캐릭터를 불러왔어요`, 'success');
@@ -153,10 +182,14 @@ export const SidePanelApp: React.FC = () => {
 
   useEffect(() => {
     if (typeof chrome === 'undefined' || !chrome.runtime?.onMessage) return;
-    const listener = (message: { type?: string; payload?: ZetaPlotContext }) => {
-      if (message?.type === 'SIDEPANEL_CONTEXT_PUSH' && message.payload?.characters.length) {
-        applyContext(message.payload);
-      }
+    const listener = (message: { type?: string; payload?: ZetaPlotContext; windowId?: number }) => {
+      const { type, payload, windowId } = message ?? {};
+      if (type !== 'SIDEPANEL_CONTEXT_PUSH' || !payload) return;
+      panelWindowId().then((mine) => {
+        if (mine !== undefined && windowId !== undefined && mine !== windowId) return;
+        if (payload.characters.length > 0) applyContext(payload);
+        else setUnlinkedRoom(payload.pageType === 'room' ? payload.title : null);
+      });
     };
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener(listener);
@@ -215,11 +248,14 @@ export const SidePanelApp: React.FC = () => {
   }, [selectedCharId, rankedCharacters]);
 
   useEffect(() => {
-    if (!selectedItem || !context || !userSaju) return;
+    if (!selectedItem || !context || !userInput) return;
     const entry = buildHistoryEntry(context, selectedItem);
     if (!entry) return; // 데모 체험은 도감에 남기지 않는다
-    upsertHistoryEntry(entry).then(setHistory);
-  }, [selectedItem, context, userSaju]);
+    const id = window.setTimeout(() => {
+      upsertHistoryEntry({ ...entry, selfKey: birthKey(userInput) }).then(setHistory);
+    }, HISTORY_DWELL_MS);
+    return () => window.clearTimeout(id);
+  }, [selectedItem, context, userInput]);
 
   // 한국 시간(KST) 자정이 지나면 오늘의 운세·일진이 자동으로 갱신되도록 날짜 키를 추적한다
   const formatSeoulDateKey = () => {
@@ -297,14 +333,23 @@ export const SidePanelApp: React.FC = () => {
   };
 
   const showMain = Boolean(userInput) && !editingUser;
-  const statusLabel = context?.isDemo
+  // 생일 수정 화면에서 돌아오면 사라진 버튼 대신 현재 탭으로 포커스를 옮긴다
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (wasEditing.current && !editingUser) tabRefs.current[activeTab]?.focus();
+    wasEditing.current = editingUser;
+  }, [editingUser, activeTab]);
+
+  const statusLabel = unlinkedRoom
+    ? `연결 안 된 채팅방 · ${unlinkedRoom}`
+    : context?.isDemo
     ? '예시 캐릭터 체험 중'
     : context?.pageType === 'room'
     ? `채팅방 연동 · ${context.title}`
     : context?.pageType === 'plot'
     ? `인식됨 · ${context.title}`
     : 'zeta-ai.io 연결 대기 중';
-  const isLive = Boolean(context && !context.isDemo);
+  const isLive = Boolean(context && !context.isDemo && !unlinkedRoom);
 
   return (
     <div className="flex min-h-screen flex-col bg-ink text-fg">
@@ -318,7 +363,7 @@ export const SidePanelApp: React.FC = () => {
                 <span
                   aria-hidden="true"
                   className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                    isLive ? 'bg-success shadow-[0_0_0_3px_rgb(52_211_153/0.18)]' : context?.isDemo ? 'bg-warning' : 'bg-fg-4'
+                    isLive ? 'bg-success shadow-[0_0_0_3px_rgb(52_211_153/0.18)]' : context?.isDemo || unlinkedRoom ? 'bg-warning' : 'bg-fg-4'
                   }`}
                 />
                 <span className="truncate">{statusLabel}</span>
@@ -401,6 +446,12 @@ export const SidePanelApp: React.FC = () => {
         role={showMain ? 'tabpanel' : undefined}
         aria-labelledby={showMain ? `tab-${activeTab}` : undefined}
       >
+        {showMain && unlinkedRoom && activeTab !== 'my' && (
+          <p role="status" className="mb-4 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed text-fg-2">
+            ‘{unlinkedRoom}’ 채팅방은 아직 연결되지 않았어요. 이 캐릭터의 상세 페이지를 한 번 열어 주세요.
+            {context && ` 아래는 이전에 본 ‘${context.title}’ 결과예요.`}
+          </p>
+        )}
         {!booted ? (
           <BootSkeleton />
         ) : !userInput || editingUser ? (
@@ -419,13 +470,16 @@ export const SidePanelApp: React.FC = () => {
                 plainMode={plainMode}
                 onEditUser={() => setEditingUser(true)}
                 onRemoveEntry={async (entry) => {
-                  setHistory(await removeHistoryEntry(entry.key));
-                  toast(`${josa(entry.characterName, '을/를')} 도감에서 뺐어요`);
+                  const ok = await removeHistoryEntry(entry.key);
+                  setHistory(await loadHistory());
+                  if (ok) toast(`${josa(entry.characterName, '을/를')} 도감에서 뺐어요`);
+                  else toast('지우지 못했어요. 잠시 뒤 다시 시도해 주세요', 'error');
                 }}
                 onClearHistory={async () => {
-                  await clearHistory();
-                  setHistory([]);
-                  toast('인연 도감을 비웠어요');
+                  const ok = await clearHistory();
+                  setHistory(await loadHistory());
+                  if (ok) toast('인연 도감을 비웠어요');
+                  else toast('지우지 못했어요. 잠시 뒤 다시 시도해 주세요', 'error');
                 }}
               />
             ) : !selectedItem || !userSaju ? (
@@ -440,6 +494,8 @@ export const SidePanelApp: React.FC = () => {
                 plainMode={plainMode}
                 onSelectCharacter={setSelectedCharId}
                 onRequestBirthInput={requestCharacterBirth}
+                contextUrl={context?.url ?? ''}
+                coachSession={coachSessionFor(context?.plotId ?? '')}
               />
             ) : dailyFortune ? (
               <DailyFortuneTab
@@ -486,7 +542,11 @@ export const SidePanelApp: React.FC = () => {
         {booted && (
           <NoticeFooter
             onClearAll={async () => {
-              await clearAllSavedData();
+              if (!(await clearAllSavedData())) {
+                toast('일부 정보를 지우지 못했어요. 잠시 뒤 다시 시도해 주세요', 'error');
+                return;
+              }
+              coachSessions.current.clear();
               setUserInput(null);
               setEditingUser(false);
               setHistory([]);

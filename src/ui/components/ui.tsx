@@ -27,8 +27,9 @@ export const SectionTitle: React.FC<{
   icon?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
-}> = ({ id, icon, children, className = '' }) => (
-  <h3 id={id} className={`flex items-center gap-1.5 text-body font-bold text-fg ${className}`}>
+  tabIndex?: number;
+}> = ({ id, icon, children, className = '', tabIndex }) => (
+  <h3 id={id} tabIndex={tabIndex} className={`flex items-center gap-1.5 text-body font-bold text-fg ${className}`}>
     {icon}
     {children}
   </h3>

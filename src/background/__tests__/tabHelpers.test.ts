@@ -50,6 +50,22 @@ describe('matchCachedPlotByTitle', () => {
     expect(matchCachedPlotByTitle(cache, '아르베시아')?.plotId).toBe('p2');
   });
 
+  it('짧은 제목이 다른 방 제목에 들어 있어도 연결하지 않는다', () => {
+    const short = { p9: makePlot('p9', '민', 3000) };
+    expect(matchCachedPlotByTitle(short, '민족의 영웅')).toBeNull();
+    expect(matchCachedPlotByTitle(short, '민')?.plotId).toBe('p9');
+  });
+
+  it('더 최근의 부분 일치보다 정확히 같은 제목을 고르고, 부분 일치 후보가 여럿이면 고르지 않는다', () => {
+    const similar = {
+      a: makePlot('a', '검은 숲의 마녀', 1000),
+      b: makePlot('b', '검은 숲의 마녀 외전', 2000),
+      c: makePlot('c', '검은 숲의 마녀 후일담', 3000),
+    };
+    expect(matchCachedPlotByTitle(similar, '검은 숲의 마녀')?.plotId).toBe('a');
+    expect(matchCachedPlotByTitle(similar, '검은 숲의')).toBeNull();
+  });
+
   it('일치하는 캐시가 없으면 엉뚱한 최근 플롯을 반환하지 않고 null을 반환한다', () => {
     expect(matchCachedPlotByTitle(cache, '처음 들어간 미방문 캐릭터')).toBeNull();
     expect(matchCachedPlotByTitle(cache, '   ')).toBeNull();

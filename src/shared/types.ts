@@ -233,6 +233,8 @@ export interface HistoryEntry {
   characterDayLabel: string;
   source: SajuSource;
   updatedAt: number;
+  /** 점수를 계산할 때 쓴 내 생일의 식별값 (생일을 바꾸면 달라진다. 이전 버전 기록에는 없음) */
+  selfKey?: string;
 }
 
 export interface CharacterBirthOverride {

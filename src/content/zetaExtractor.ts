@@ -124,7 +124,7 @@ function extractCharactersFromIntroFallback(
       continue;
     }
     const desc = meta ? `${meta} / ${body}` : body;
-    const combined = `${rawName} ${desc}`;
+    const combined = `${rawName} / ${desc}`;
     seen.add(rawName);
     characters.push({
       id: `${plotId}-intro-char-${characters.length}`,
@@ -190,7 +190,7 @@ export function extractCharactersFromDoc(
     const imageUrl = firstImg?.currentSrc || firstImg?.getAttribute('src') || fallbackImg;
 
     seenNames.add(rawName);
-    const combined = `${rawName} ${desc}`;
+    const combined = `${rawName} / ${desc}`;
     characters.push({
       id: `${plotId}-char-${characters.length}`,
       name: rawName.slice(0, 32),
@@ -206,14 +206,19 @@ export function extractCharactersFromDoc(
   return characters;
 }
 
+function findRoomTitleElement(doc: Document): Element | null {
+  return (
+    doc.querySelector('[data-testid="chat-header-profile"] span') ??
+    doc.querySelector('button[aria-label="Open plot profile"] span') ??
+    doc.querySelector('[data-testid="scene-header"] span.title16')
+  );
+}
+
 export function extractZetaContextFromDoc(doc: Document, href: string, pathname: string): ZetaPlotContext {
   const { pageType, id } = detectPageType(pathname);
 
   if (pageType === 'room') {
-    const roomTitleEl =
-      doc.querySelector('[data-testid="chat-header-profile"] span') ??
-      doc.querySelector('button[aria-label="Open plot profile"] span') ??
-      doc.querySelector('[data-testid="scene-header"] span.title16');
+    const roomTitleEl = findRoomTitleElement(doc);
     const title = cleanText(roomTitleEl?.textContent) || extractPlotTitleFromDoc(doc);
     return {
       plotId: id,
@@ -238,7 +243,7 @@ export function extractZetaContextFromDoc(doc: Document, href: string, pathname:
     }
 
     if (characters.length === 0) {
-      const fallbackText = summary || cleanText(doc.body?.textContent).slice(0, 1200);
+      const fallbackText = summary || cleanText(doc.querySelector('main')?.textContent).slice(0, 1200);
       characters = [
         {
           id: `${id}-main`,
@@ -284,9 +289,57 @@ if (typeof window !== 'undefined' && typeof chrome !== 'undefined' && chrome.run
   // 라이브 재주입 시 이전 인스턴스의 타이머·리스너를 정리해 중복 실행을 막는다
   win.__zetaFateCleanup?.();
 
+  // 제타는 SPA라 URL이 바뀐 뒤에도 한동안 이전 화면이 남는다. 새 화면으로 바뀐 것이 보일 때까지 결과를 내보내지 않는다.
+  const SETTLE_MS = 2500;
+  const FORCE_AFTER_MS = 5000;
+  const pageKey = (): string => {
+    const { pageType, id } = detectPageType(window.location.pathname);
+    return `${pageType}:${id}`;
+  };
+  const signatureOf = (ctx: ZetaPlotContext): string =>
+    [ctx.pageType, ctx.title, ...ctx.characters.map((c) => c.name)].join('|');
+
+  let currentKey = pageKey();
+  let changedAt = Date.now();
+  let navigated = false;
+  let staleSignature: string | null = null;
+  let lastSignature: string | null = null;
+  let lastSent = '';
+
+  const readSettledPage = (force = false): ZetaPlotContext | null => {
+    const key = pageKey();
+    if (key !== currentKey) {
+      currentKey = key;
+      changedAt = Date.now();
+      navigated = true;
+      staleSignature = lastSignature;
+    }
+    const ctx = extractCurrentZetaPage();
+    const signature = signatureOf(ctx);
+    const elapsed = force && !navigated ? Infinity : Date.now() - changedAt;
+    const forced = force && elapsed > FORCE_AFTER_MS;
+
+    if (!forced && ctx.pageType === 'plot') {
+      if (signature === staleSignature) return null;
+      // 캐릭터 카드 없이 제목으로 만든 임시 캐릭터는 로딩이 끝날 시간을 준다
+      if (ctx.characters[0]?.id === `${ctx.plotId}-main` && elapsed < SETTLE_MS) return null;
+    }
+    if (!forced && ctx.pageType === 'room') {
+      if (!findRoomTitleElement(document) && document.querySelector('[data-sentry-component="PlotBasic"]')) return null;
+      // 같은 플롯의 다른 방은 제목이 같을 수 있어 잠시만 기다린다
+      if (signature === staleSignature && elapsed < SETTLE_MS) return null;
+    }
+    lastSignature = signature;
+    return ctx;
+  };
+
   const sendContextToExtension = (): void => {
     try {
-      const ctx = extractCurrentZetaPage();
+      const ctx = readSettledPage();
+      if (!ctx) return;
+      const content = JSON.stringify({ ...ctx, extractedAt: 0 });
+      if (content === lastSent) return;
+      lastSent = content;
       chrome.runtime.sendMessage({ type: 'ZETA_CONTEXT_UPDATED', payload: ctx }).catch(() => {});
     } catch {
       // 확장 컨텍스트 무효화 시 무시
@@ -298,11 +351,7 @@ if (typeof window !== 'undefined' && typeof chrome !== 'undefined' && chrome.run
 
   const scheduleExtraction = (): void => {
     timers.forEach((t) => window.clearTimeout(t));
-    timers = [
-      window.setTimeout(sendContextToExtension, 450),
-      window.setTimeout(sendContextToExtension, 1400),
-      window.setTimeout(sendContextToExtension, 2800),
-    ];
+    timers = [450, 1400, 2800, 5000, 8000].map((ms) => window.setTimeout(sendContextToExtension, ms));
   };
 
   const handlePopState = (): void => {
@@ -311,13 +360,13 @@ if (typeof window !== 'undefined' && typeof chrome !== 'undefined' && chrome.run
   };
 
   const handleMessage = (
-    message: { type?: string },
+    message: { type?: string; force?: boolean },
     _sender: chrome.runtime.MessageSender,
     sendResponse: (response?: unknown) => void
   ): boolean => {
     if (message?.type === 'REQUEST_ZETA_CONTEXT') {
-      const ctx = extractCurrentZetaPage();
-      sendResponse({ ok: true, payload: ctx });
+      // payload가 null이면 아직 새 화면을 불러오는 중이라는 뜻
+      sendResponse({ ok: true, payload: readSettledPage(message.force) });
       return true;
     }
     return false;

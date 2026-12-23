@@ -24,7 +24,7 @@ import { ElementEmblem } from '../../components/SajuIcons';
 import { SpotlightCard } from '../../components/SpotlightCard';
 import { FiveElementsPentagon } from './FiveElementsPentagon';
 import { ReactionSimulatorCard } from './ReactionSimulatorCard';
-import { ChatCoachCard } from './ChatCoachCard';
+import { ChatCoachCard, type CoachSession } from './ChatCoachCard';
 import { CharacterAvatar, Collapse, CopyButton, Panel, Segmented, SectionTitle } from '../../components/ui';
 import { useToast } from '../../components/Toast';
 
@@ -46,6 +46,9 @@ interface Props {
   onSelectCharacter: (charId: string) => void;
   /** 생일 없이 추정한 캐릭터에서 "생일 입력"을 누르면 운세 탭 입력칸으로 보낸다 */
   onRequestBirthInput?: () => void;
+  /** 이 캐릭터를 인식한 페이지 주소 (다른 채팅방의 대화를 가져오지 않도록 비교) */
+  contextUrl: string;
+  coachSession: { current: CoachSession | null };
 }
 
 const SOURCE_LABEL: Record<SajuProfile['source'], string> = {
@@ -71,6 +74,8 @@ export const CompatibilityTab: React.FC<Props> = ({
   plainMode,
   onSelectCharacter,
   onRequestBirthInput,
+  contextUrl,
+  coachSession,
 }) => {
   const toast = useToast();
   const breakdownId = useId();
@@ -548,6 +553,8 @@ export const CompatibilityTab: React.FC<Props> = ({
           characterName={partnerChar.name}
           characterElement={partnerDayElement}
           otherNames={coachOtherNames}
+          contextUrl={contextUrl}
+          session={coachSession}
         />
       )}
 

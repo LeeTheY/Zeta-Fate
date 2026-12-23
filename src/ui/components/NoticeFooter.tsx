@@ -79,7 +79,7 @@ export const NoticeFooter: React.FC<{ onClearAll: () => Promise<void> }> = ({ on
                   autoFocus
                   disabled={clearing}
                   onClick={clearAll}
-                  className="rounded-lg bg-danger px-3 py-1.5 text-xs font-bold text-white disabled:opacity-60"
+                  className="rounded-lg bg-danger px-3 py-1.5 text-xs font-bold text-ink disabled:opacity-60"
                 >
                   지우기
                 </button>

@@ -1,4 +1,6 @@
 import { isValidSolarDate, seoulDate } from '../engine/manse';
+import { hashString } from '../engine/traitMapper';
+import type { UserBirthInput } from './types';
 
 export const MIN_BIRTH_YEAR = 1920;
 /** 닉네임을 비웠을 때 쓰는 이름 — 제타에서 플롯을 이끄는 쪽이라 '주인공' */
@@ -17,6 +19,11 @@ export function getDefaultAdultBirth(now: Date = new Date()): { year: number; mo
   const adultYear = Math.max(MIN_BIRTH_YEAR, year - 19);
   const maxDay = new Date(Date.UTC(adultYear, month, 0)).getUTCDate();
   return { year: adultYear, month, day: Math.min(day, maxDay) };
+}
+
+/** 도감 점수가 지금 생일로 계산된 것인지 비교하는 짧은 식별값 (닉네임은 점수와 무관해 뺀다) */
+export function birthKey(b: UserBirthInput): string {
+  return hashString([b.year, b.month, b.day, b.hour, b.minute ?? 0, Boolean(b.solarTimeCorrection)].join('/')).toString(36);
 }
 
 export type BirthValidationResult =

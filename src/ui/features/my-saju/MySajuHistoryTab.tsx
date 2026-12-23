@@ -3,6 +3,7 @@ import { ChevronDown, Crown, Edit3, ExternalLink, Trash2, X } from 'lucide-react
 import type { ElementKey, HistoryEntry, Pillar, SajuProfile, UserBirthInput } from '../../../shared/types';
 import { ELEMENT_META, ELEMENT_ORDER } from '../../../engine/manse';
 import { isTensionGrade, sortHistory, type HistorySort } from '../../../shared/history';
+import { birthKey } from '../../../shared/birthValidation';
 import { ElementEmblem } from '../../components/SajuIcons';
 import { SpotlightCard } from '../../components/SpotlightCard';
 import { CharacterAvatar, Collapse, Panel, Segmented, SectionTitle } from '../../components/ui';
@@ -54,17 +55,22 @@ export const MySajuHistoryTab: React.FC<Props> = ({
     return ELEMENT_ORDER.reduce((best, cur) => (freq[cur] > freq[best] ? cur : best), 'wood' as ElementKey);
   }, [history]);
 
-  const topScore = useMemo(() => Math.max(0, ...history.map((h) => h.score)), [history]);
+  // 생일을 바꾸기 전에 계산한 점수는 지금 점수와 나란히 비교할 수 없다
+  const selfKey = birthKey(userInput);
+  const isOutdated = (h: HistoryEntry) => h.selfKey !== undefined && h.selfKey !== selfKey;
+  const current = history.filter((h) => !isOutdated(h));
+  const topScore = Math.max(0, ...current.map((h) => h.score));
 
-  const filteredHistory = useMemo(() => {
-    const sorted = sortHistory(history, sort);
-    if (filter === 'high') return sorted.filter((h) => h.score >= 80);
-    if (filter === 'tension') return sorted.filter((h) => isTensionGrade(h.grade));
-    return sorted;
-  }, [history, filter, sort]);
-
-  const highCount = history.filter((h) => h.score >= 80).length;
-  const tensionCount = history.filter((h) => isTensionGrade(h.grade)).length;
+  const high = current.filter((h) => h.score >= 80);
+  const tension = current.filter((h) => isTensionGrade(h.grade));
+  const filteredHistory =
+    filter === 'high'
+      ? sortHistory(high, sort)
+      : filter === 'tension'
+      ? sortHistory(tension, sort)
+      : sort === 'score'
+      ? [...sortHistory(current, sort), ...sortHistory(history.filter(isOutdated), sort)]
+      : sortHistory(history, sort);
 
   return (
     <div className="space-y-4">
@@ -229,7 +235,7 @@ export const MySajuHistoryTab: React.FC<Props> = ({
       <Panel aria-labelledby="dex-title">
         <div className="mb-3 flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <SectionTitle id="dex-title">
+            <SectionTitle id="dex-title" tabIndex={-1}>
               수집한 인연 도감 <span className="tabular-nums text-fg-3">({history.length})</span>
             </SectionTitle>
             {favElement && (
@@ -276,8 +282,8 @@ export const MySajuHistoryTab: React.FC<Props> = ({
             <div className="flex gap-1.5" role="group" aria-label="도감 필터">
               {[
                 { key: 'all' as FilterKey, label: '전체', count: history.length },
-                { key: 'high' as FilterKey, label: '80점+ 찰떡', count: highCount },
-                { key: 'tension' as FilterKey, label: '밀당·애증', count: tensionCount },
+                { key: 'high' as FilterKey, label: '80점+ 찰떡', count: high.length },
+                { key: 'tension' as FilterKey, label: '밀당·애증', count: tension.length },
               ].map((tab) => (
                 <button
                   key={tab.key}
@@ -306,7 +312,7 @@ export const MySajuHistoryTab: React.FC<Props> = ({
         )}
 
         {filteredHistory.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-line-strong py-8 text-center text-xs text-fg-3">
+          <div className="rounded-xl border border-dashed border-line-strong px-3 py-8 text-center text-xs text-fg-3">
             {history.length === 0
               ? '제타 캐릭터 페이지를 열면 이곳에 인연 카드가 자동으로 모여요.'
               : '이 조건에 맞는 캐릭터 기록이 아직 없어요.'}
@@ -315,24 +321,26 @@ export const MySajuHistoryTab: React.FC<Props> = ({
           <ul className="space-y-2">
             {filteredHistory.map((item) => {
               const meta = ELEMENT_META[item.characterElement];
-              const isTop = item.score === topScore && topScore > 0;
+              const outdated = isOutdated(item);
+              const isTop = !outdated && item.score === topScore && topScore > 0;
               return (
                 <li
                   key={item.key}
-                  className="flex items-center justify-between gap-3 rounded-xl bg-well p-3 transition-colors hover:bg-surface-2"
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl bg-well p-3 transition-colors hover:bg-surface-2"
                 >
-                  <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex min-w-0 flex-[1_1_9rem] items-center gap-3">
                     <CharacterAvatar name={item.characterName} imageUrl={item.imageUrl} element={item.characterElement} />
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
                         {isTop && (
                           <span className="flex shrink-0 items-center gap-0.5 rounded bg-champagne/15 px-1.5 py-0.5 text-micro font-bold text-champagne">
                             <Crown className="h-3 w-3" aria-hidden="true" />
                             최고 궁합
                           </span>
                         )}
-                        <p className="truncate text-body font-bold text-fg">{item.characterName}</p>
+                        <p className="max-w-full truncate text-body font-bold text-fg">{item.characterName}</p>
                       </div>
+                      {outdated && <p className="mt-0.5 text-micro text-warning">이전 생일 기준 · 다시 열면 갱신돼요</p>}
                       <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-fg-3">
                         <ElementEmblem element={item.characterElement} />
                         <span className="shrink-0">{plainMode ? meta.plainName.split(' · ')[0] : item.characterDayLabel}</span>
@@ -350,6 +358,7 @@ export const MySajuHistoryTab: React.FC<Props> = ({
                         onClick={() => {
                           setPendingDelete(null);
                           onRemoveEntry(item);
+                          document.getElementById('dex-title')?.focus();
                         }}
                         className="rounded-lg bg-danger/15 px-2.5 py-1.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/25"
                       >
@@ -357,7 +366,10 @@ export const MySajuHistoryTab: React.FC<Props> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setPendingDelete(null)}
+                        onClick={() => {
+                          setPendingDelete(null);
+                          setTimeout(() => document.getElementById(`del-${item.key}`)?.focus());
+                        }}
                         className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-3 transition-colors hover:text-fg"
                         aria-label="삭제 취소"
                       >
@@ -365,7 +377,7 @@ export const MySajuHistoryTab: React.FC<Props> = ({
                       </button>
                     </div>
                   ) : (
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="ml-auto flex shrink-0 items-center gap-1.5">
                     <span className="mr-1 tabular-nums text-title font-extrabold text-fg">
                       {item.score}
                       <span className="ml-0.5 text-micro font-normal text-fg-4">점</span>
@@ -382,6 +394,7 @@ export const MySajuHistoryTab: React.FC<Props> = ({
                     </a>
                     <button
                       type="button"
+                      id={`del-${item.key}`}
                       onClick={() => setPendingDelete(item.key)}
                       className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-4 transition-colors hover:bg-danger/15 hover:text-danger"
                       title="도감에서 삭제"
