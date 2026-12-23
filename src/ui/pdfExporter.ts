@@ -1,3 +1,8 @@
+/**
+ * @file 로컬 한글 A4 PDF 1.4 리포트 생성기
+ * - 외부 라이브러리·폰트 서버 없이 Canvas에 리포트(2~3쪽)를 그려 JPEG XObject PDF로 직렬화
+ * - 다운로드 진입점: exportSajuReportPdf
+ */
 import type { CompatibilityQA, CompatibilityResult, DailyFortuneResult, ElementKey, SajuProfile } from '../shared/types';
 import type { ApproachKey } from '../engine/reactionSimulator';
 import { ELEMENT_META, ELEMENT_ORDER } from '../engine/manse';
@@ -6,6 +11,7 @@ import { josa } from '../shared/korean';
 import { REPORT_NOTICE } from '../shared/notices';
 import { APPROACH_ART, APPROACH_COLOR, ELEMENT_ART, drawIconArt } from './iconArt';
 
+// #region PDF 1.4 바이너리 직렬화 & 텍스트 줄바꿈 유틸
 export interface PdfJpegPage {
   bytes: Uint8Array;
   width: number;
@@ -152,7 +158,9 @@ function shrinkToFit(ctx: CanvasRenderingContext2D, value: string, maxWidth: num
   }
   return { value: fitLine(ctx, value, maxWidth, s, weight), size: s };
 }
+// #endregion
 
+// #region 리포트 디자인 토큰 & Canvas 도형 프리미티브
 /* ───────── 리포트 디자인 ─────────
  * 인쇄·화면 열람 모두 편한 라벤더 톤 종이 위에, 제타 퍼플을 포인트로 쓴다.
  * 아이콘은 앱과 같은 스티커 아트(iconArt.ts)를 Canvas로 그린다.
@@ -334,7 +342,9 @@ function drawNotice(ctx: CanvasRenderingContext2D, n: ReturnType<typeof layoutNo
     y += lines.length * n.lineH + 4;
   });
 }
+// #endregion
 
+// #region 페이지별 렌더러 & 다운로드 진입점 (exportSajuReportPdf)
 function renderReportPage1(p: ReportParams): ReportPage & { noticePlaced: boolean } {
   const [canvas, ctx] = newPage();
   const { selfName, selfSaju, partnerName, partnerSaju, compatibility } = p;
@@ -684,3 +694,4 @@ export async function exportSajuReportPdf(params: ReportParams): Promise<void> {
   a.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+// #endregion

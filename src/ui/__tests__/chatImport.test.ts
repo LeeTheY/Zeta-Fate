@@ -4,12 +4,12 @@ import { importChatFromZetaTab, readZetaRoom, toChatTurns } from '../chatImport'
 const NAMES = { partnerName: '유기사', otherNames: ['밥풀'] };
 const ROOM_URL = 'https://zeta-ai.io/ko/rooms/abc';
 
-function stubChrome(opts: { optional?: string[]; request?: () => Promise<boolean> }) {
+function stubChrome(opts: { optional?: string[]; request?: () => Promise<boolean>; frames?: unknown[] }) {
   const request = vi.fn(opts.request ?? (async () => true));
   vi.stubGlobal('chrome', {
     runtime: { getManifest: () => ({ optional_host_permissions: opts.optional }) },
     permissions: { request },
-    scripting: { executeScript: vi.fn(async () => []) },
+    scripting: { executeScript: vi.fn(async () => opts.frames ?? []) },
     // contains는 자동 이어 보기에서만 쓴다
     tabs: { query: vi.fn(async () => [{ id: 1, url: 'https://zeta-ai.io/ko/rooms/abc' }]) },
   });
@@ -45,6 +45,30 @@ describe('채팅 가져오기 권한 요청', () => {
     const request = stubChrome({ optional: ['https://frame.pingpong.ai/*'] });
     expect(await importChatFromZetaTab(NAMES, ROOM_URL)).toEqual({ ok: false, reason: 'not_found' });
     expect(request).toHaveBeenCalledWith({ origins: ['https://frame.pingpong.ai/*'] });
+  });
+
+  it('제타가 iframe 없이 zeta-ai.io 본체 프레임에 말풍선을 그려도 대화를 정상적으로 가져온다', async () => {
+    stubChrome({
+      optional: ['https://frame.pingpong.ai/*'],
+      frames: [
+        {
+          result: {
+            origin: 'https://zeta-ai.io',
+            ok: true,
+            turns: [
+              { speaker: 'partner', text: '왔어?', label: '유기사' },
+              { speaker: 'me', text: '응, 방금 도착했어.' },
+            ],
+          },
+        },
+      ],
+    });
+    const res = await importChatFromZetaTab(NAMES, ROOM_URL);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.turns).toHaveLength(2);
+      expect(res.turns[0].speaker).toBe('partner');
+    }
   });
 });
 

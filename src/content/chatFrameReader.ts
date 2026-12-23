@@ -27,11 +27,16 @@ export interface FrameChatResult {
   reason?: 'no_bubbles';
 }
 
-/** expectedOrigin: 이 출처의 프레임이 아니면 아무것도 읽지 않고 끝낸다 */
-export function readChatInFrame(expectedOrigin?: string): FrameChatResult {
+/** expectedOrigin: 허용할 출처(문자열 또는 배열). 목록에 없는 프레임이면 읽지 않고 끝낸다 */
+export function readChatInFrame(expectedOrigin?: string | string[]): FrameChatResult {
   const doc = document;
   const win = window;
-  if (expectedOrigin && win.location.origin !== expectedOrigin) {
+  const allowed = Array.isArray(expectedOrigin)
+    ? expectedOrigin
+    : expectedOrigin
+    ? [expectedOrigin]
+    : null;
+  if (allowed && !allowed.includes(win.location.origin)) {
     return { origin: win.location.origin, ok: false, turns: [], reason: 'no_bubbles' };
   }
   const MAX_TURNS = 120;

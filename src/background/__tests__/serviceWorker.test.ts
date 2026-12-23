@@ -61,13 +61,24 @@ describe('페이지 → 패널 전달', () => {
     expect(fake.local.data.zeta_saju_plot_cache).toHaveProperty('p3');
   });
 
-  it('상세 페이지를 연 적 있는 방은 그 캐릭터로, 없는 방은 캐릭터 없이 알린다', async () => {
+  it('상세 페이지를 연 적 있는 방은 캐시 캐릭터로, 없는 방은 방 제목 기반 간편 연결 캐릭터로 알린다', async () => {
     const tab = { id: 1, windowId: 7, active: true };
     await updated(plot('p1', '첫번째 플롯'), tab);
     await updated(room('r1', '첫번째 플롯'), tab);
     expect(push).toHaveBeenLastCalledWith(expect.objectContaining({ payload: expect.objectContaining({ plotId: 'p1', pageType: 'room' }) }));
     await updated(room('r9', '처음 보는 방'), tab);
-    expect(push).toHaveBeenLastCalledWith(expect.objectContaining({ payload: expect.objectContaining({ pageType: 'room', title: '처음 보는 방', characters: [] }) }));
+    expect(push).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          plotId: '__room__:r9',
+          pageType: 'room',
+          title: '처음 보는 방',
+          isRoomFallback: true,
+          characters: [expect.objectContaining({ name: '처음 보는 방' })],
+        }),
+      })
+    );
+    expect(fake.local.data.zeta_saju_plot_cache).not.toHaveProperty('__room__:r9');
   });
 });
 
@@ -81,10 +92,17 @@ describe('동기화 버튼', () => {
     expect(tabs.query).toHaveBeenCalledWith({ active: true, windowId: 7 });
   });
 
-  it('미방문 방이면 room_uncached와 방 제목을 돌려준다', async () => {
+  it('미방문 방이어도 방 제목이 있으면 room_quick과 간편 연결 컨텍스트를 돌려주고, 제목이 없으면 room_uncached를 돌려준다', async () => {
     tabs.query.mockResolvedValue([zetaTab]);
-    tabs.sendMessage.mockResolvedValue({ ok: true, payload: room('r9', '새 방') });
-    expect(await send({ type: 'FORCE_REFRESH_ZETA_TAB', windowId: 7 })).toMatchObject({ status: 'room_uncached', roomTitle: '새 방' });
+    tabs.sendMessage.mockResolvedValueOnce({ ok: true, payload: room('r9', '새 방') });
+    expect(await send({ type: 'FORCE_REFRESH_ZETA_TAB', windowId: 7 })).toMatchObject({
+      status: 'room_quick',
+      roomTitle: '새 방',
+      context: { plotId: '__room__:r9', isRoomFallback: true },
+    });
+
+    tabs.sendMessage.mockResolvedValueOnce({ ok: true, payload: room('r0', '') });
+    expect(await send({ type: 'FORCE_REFRESH_ZETA_TAB', windowId: 7 })).toMatchObject({ status: 'room_uncached' });
   });
 
   it('끊긴 탭에는 content.js를 다시 넣고 재시도한다', async () => {

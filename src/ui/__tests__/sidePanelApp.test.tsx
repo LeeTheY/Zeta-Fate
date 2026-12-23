@@ -15,6 +15,12 @@ const plot = (id: string, title: string, names: string[]): ZetaPlotContext => ({
   characters: names.map((name, i) => ({ id: `${id}-${i}`, name, description: `${name} 다정한 사람`, parsedBirth: { year: 1998, month: 3, day: 5 + i } })),
   extractedAt: 1,
 });
+const quickRoom = (title: string): ZetaPlotContext => ({
+  ...plot(`__room__:r9`, title, [title]),
+  url: 'https://zeta-ai.io/ko/rooms/r9',
+  pageType: 'room',
+  isRoomFallback: true,
+});
 const emptyRoom = (title: string): ZetaPlotContext => ({ ...plot('r9', title, []), url: 'https://zeta-ai.io/ko/rooms/r9', pageType: 'room' });
 
 let fake: ReturnType<typeof fakeChrome>;
@@ -69,14 +75,36 @@ describe('보고 있는 페이지와 패널 맞추기', () => {
     expect(text()).not.toContain('다른 창 플롯');
   });
 
-  it('연 적 없는 채팅방이면 이전 캐릭터라는 것을 알리고, 다시 인식되면 안내를 지운다', async () => {
+  it('미방문 채팅방 간편 연결은 그 방 제목으로 바로 궁합을 보여주고 도감에는 남기지 않으며, 정식 플롯이 오면 안내를 지운다', async () => {
     await mount();
     await push(plot('p1', '첫 플롯', ['하늘']));
-    await push(emptyRoom('낯선 방'));
-    expect(text()).toContain('‘낯선 방’ 채팅방은 아직 연결되지 않았어요');
-    expect(text()).not.toContain('인식됨 · 첫 플롯');
+    await push(quickRoom('낯선 방'));
+    expect(text()).toContain('간편 연결 · 낯선 방');
+    expect(text()).toContain('상세 페이지를 한 번 열면');
+    expect(text()).toContain('길동 × 낯선 방');
+    await flush(1400);
+    expect(historyKeys()).not.toContain('zeta_saju_h:__room__:r9::낯선 방');
     await push(plot('p1', '첫 플롯', ['하늘']));
-    expect(text()).not.toContain('아직 연결되지 않았어요');
+    expect(text()).not.toContain('간편 연결');
+  });
+
+  it('방 제목조차 읽지 못한 빈 채팅방이면 연결 안내 배너를 띄운다', async () => {
+    await mount();
+    await push(plot('p1', '첫 플롯', ['하늘']));
+    await push(emptyRoom('제목만 있는 빈 컨텍스트'));
+    expect(text()).toContain('아직 연결되지 않았어요');
+  });
+
+  it('제타 페이지가 없어도 캐릭터 직접 입력으로 이름과 성격을 넣으면 바로 분석하고 도감은 오염시키지 않는다', async () => {
+    await mount();
+    await click('캐릭터 직접 입력');
+    await type(document.querySelector<HTMLInputElement>('#custom-char-name')!, '백하진');
+    await type(document.querySelector<HTMLTextAreaElement>('#custom-char-desc')!, '냉철하고 완벽주의적인 북부 대공');
+    await click('이 캐릭터로 분석하기');
+    expect(text()).toContain('직접 입력 · 백하진');
+    expect(text()).toContain('길동 × 백하진');
+    await flush(1400);
+    expect(historyKeys()).toEqual([]);
   });
 
   it('잠깐 스쳐 간 플롯은 도감에 남기지 않고, 머문 플롯만 남긴다', async () => {

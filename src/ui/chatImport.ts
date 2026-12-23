@@ -1,8 +1,9 @@
 import { readChatInFrame, type FrameChatResult } from '../content/chatFrameReader';
 import type { ChatTurn, Speaker } from '../engine/chatCoach';
 
-/** 제타 채팅 본문이 들어 있는 iframe 출처 (2026-12-22 실측) */
+/** 제타 채팅 본문이 들어 있는 iframe 출처 (2026-12-22 실측) 및 자체 렌더링 전환 대비 허용 출처 */
 export const CHAT_FRAME_ORIGIN = 'https://frame.pingpong.ai';
+export const ALLOWED_CHAT_ORIGINS = [CHAT_FRAME_ORIGIN, 'https://zeta-ai.io'];
 
 export type ChatImportResult =
   | { ok: true; turns: ChatTurn[]; room: RoomTab }
@@ -99,13 +100,13 @@ async function readRoom(names: RoomNames, pinned?: RoomTab, contextUrl = ''): Pr
     const results = await chrome.scripting.executeScript({
       target: { tabId: tab.id, allFrames: true },
       func: readChatInFrame,
-      args: [CHAT_FRAME_ORIGIN],
+      args: [ALLOWED_CHAT_ORIGINS],
     });
     const frame = results
       .map((r) => r.result as FrameChatResult | undefined)
-      .filter((r): r is FrameChatResult => Boolean(r && r.origin === CHAT_FRAME_ORIGIN))
+      .filter((r): r is FrameChatResult => Boolean(r && r.ok && ALLOWED_CHAT_ORIGINS.includes(r.origin)))
       .sort((a, b) => b.turns.length - a.turns.length)[0];
-    if (!frame?.ok) return { ok: false, reason: 'not_found' };
+    if (!frame) return { ok: false, reason: 'not_found' };
     return { ok: true, turns: toChatTurns(frame.turns, names), room: { tabId: tab.id, url: path } };
   } catch {
     return { ok: false, reason: 'error' };

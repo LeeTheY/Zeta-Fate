@@ -1,3 +1,9 @@
+/**
+ * @file [탭 1] 궁합 분석 화면
+ * - 다인 플롯 순위 칩 / 캐릭터끼리(A × B) 궁합 비교 스위처
+ * - 메인 궁합 요약 카드(점수 이유 드로어 · 4대 세부 지표 · 추천 한마디 복사 · PDF/PNG 저장)
+ * - 대화 태도 시뮬레이터(ReactionSimulatorCard) · 실시간 대화 코칭(ChatCoachCard) · 오행 오각형 · 관계 Q&A
+ */
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
@@ -89,6 +95,7 @@ export const CompatibilityTab: React.FC<Props> = ({
   const [openQaId, setOpenQaId] = useState<string>('style');
   const [exporting, setExporting] = useState<'pdf' | 'png' | null>(null);
 
+  // #region 비교 대상(나×캐릭터 / 캐릭터×캐릭터) & 추천 태도 계산
   const isMultiPlot = rankedList.length > 1;
   const activeMode = isMultiPlot ? compareMode : 'user';
 
@@ -139,7 +146,9 @@ export const CompatibilityTab: React.FC<Props> = ({
 
   const selfMeta = ELEMENT_META[selfSaju.dayMaster.stemElement];
   const partnerMeta = ELEMENT_META[partnerSaju.dayMaster.stemElement];
+  // #endregion
 
+  // #region PDF 리포트 · PNG 요약 카드 내보내기
   const handleExport = async (kind: 'pdf' | 'png') => {
     if (exporting) return;
     setExporting(kind);
@@ -180,6 +189,7 @@ export const CompatibilityTab: React.FC<Props> = ({
       setExporting(null);
     }
   };
+  // #endregion
 
   return (
     <div className="space-y-4">

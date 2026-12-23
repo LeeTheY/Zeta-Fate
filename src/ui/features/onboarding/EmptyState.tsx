@@ -1,8 +1,10 @@
-import React from 'react';
-import { MousePointerClick, RefreshCw, Sparkles, UserRound } from 'lucide-react';
+import React, { useState } from 'react';
+import { ChevronDown, MousePointerClick, PenLine, RefreshCw, Sparkles, UserRound } from 'lucide-react';
 import type { ZetaPlotContext } from '../../../shared/types';
 import { DEMO_PLOTS } from '../../../shared/demoPlots';
 import { ZetaSajuLogo } from '../../components/SajuIcons';
+import { Collapse } from '../../components/ui';
+import { CustomCharacterForm } from './CustomCharacterForm';
 
 export const BootSkeleton: React.FC = () => (
   <div className="space-y-4" aria-busy="true" aria-label="불러오는 중">
@@ -25,7 +27,10 @@ const STEPS = [
 export const EmptyState: React.FC<{ onPickDemo: (d: ZetaPlotContext) => void; onSync: () => void }> = ({
   onPickDemo,
   onSync,
-}) => (
+}) => {
+  const [showCustom, setShowCustom] = useState(false);
+
+  return (
   <div className="space-y-4">
     <section className="rounded-2xl border border-line bg-surface p-5" aria-labelledby="empty-title">
       <div className="flex items-center gap-3">
@@ -108,5 +113,32 @@ export const EmptyState: React.FC<{ onPickDemo: (d: ZetaPlotContext) => void; on
       </div>
       <p className="mt-3 text-micro text-fg-4">예시 체험 결과는 인연 도감에 저장되지 않아요.</p>
     </section>
+
+    <section className="rounded-2xl border border-line bg-surface p-4" aria-labelledby="custom-char-title">
+      <button
+        type="button"
+        onClick={() => setShowCustom((v) => !v)}
+        aria-expanded={showCustom}
+        className="flex w-full items-center justify-between gap-2 text-left"
+      >
+        <span id="custom-char-title" className="flex items-center gap-1.5 text-body font-bold text-fg">
+          <PenLine className="h-4 w-4 text-primary-soft" aria-hidden="true" />
+          캐릭터 직접 입력
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-fg-3 transition-transform duration-300 ${showCustom ? 'rotate-180' : ''}`}
+          aria-hidden="true"
+        />
+      </button>
+      <p className="mt-1 text-xs text-fg-3">
+        제타에 로그인하지 않았거나 화면을 읽지 못할 때도 이름과 성격 한 줄로 바로 분석할 수 있어요.
+      </p>
+      <Collapse open={showCustom}>
+        <div className="mt-3 border-t border-line pt-3">
+          <CustomCharacterForm onApply={onPickDemo} onCancel={() => setShowCustom(false)} />
+        </div>
+      </Collapse>
+    </section>
   </div>
-);
+  );
+};

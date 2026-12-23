@@ -1,6 +1,12 @@
+/**
+ * @file Background Service Worker (background.js)
+ * - 툴바 아이콘 클릭 시 Chrome Side Panel 열기 설정
+ * - Content Script가 보낸 제타 페이지 컨텍스트 수신 및 채팅방-플롯 캐시 병합
+ * - 확장 리로드로 끊긴 기존 제타 탭에 content.js 라이브 재주입 후 즉시 추출
+ */
 import { cachePlotContext, findCachedPlotByTitle, loadLastContext } from '../shared/storage';
 import type { ZetaPlotContext } from '../shared/types';
-import { isZetaUrl, mergeRoomWithCachedPlot } from './tabHelpers';
+import { buildRoomFallbackContext, isZetaUrl, mergeRoomWithCachedPlot } from './tabHelpers';
 
 const setupPanelBehavior = () => {
   chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});
@@ -8,6 +14,7 @@ const setupPanelBehavior = () => {
 chrome.runtime?.onInstalled?.addListener(setupPanelBehavior);
 setupPanelBehavior();
 
+// #region 컨텍스트 병합 및 탭 추출 (끊긴 탭 자동 재주입)
 /** active=false(보고 있지 않은 탭)이면 플롯 캐시만 쌓고 최근 기록은 바꾸지 않는다 */
 async function handleIncomingContext(ctx: ZetaPlotContext, active = true): Promise<ZetaPlotContext> {
   if (ctx.pageType === 'room') {
@@ -16,6 +23,11 @@ async function handleIncomingContext(ctx: ZetaPlotContext, active = true): Promi
       const merged = mergeRoomWithCachedPlot(ctx, matched);
       await cachePlotContext(merged, active);
       return merged;
+    }
+    const quick = buildRoomFallbackContext(ctx);
+    if (quick) {
+      await cachePlotContext(quick, active);
+      return quick;
     }
   }
   if (ctx.characters.length > 0) {
@@ -52,7 +64,7 @@ const pushToPanel = (payload: ZetaPlotContext, windowId?: number) => {
 };
 
 async function forceRefreshFromZetaTab(windowId?: number): Promise<{
-  status: 'synced' | 'page_loading' | 'zeta_home' | 'room_uncached' | 'cached' | 'no_zeta_tab';
+  status: 'synced' | 'room_quick' | 'page_loading' | 'zeta_home' | 'room_uncached' | 'cached' | 'no_zeta_tab';
   context: ZetaPlotContext | null;
   roomTitle?: string;
 }> {
@@ -73,6 +85,9 @@ async function forceRefreshFromZetaTab(windowId?: number): Promise<{
     if (extracted === 'loading') return { status: 'page_loading', context: null };
     if (extracted) {
       if (extracted.characters.length > 0) {
+        if (extracted.isRoomFallback) {
+          return { status: 'room_quick', context: extracted, roomTitle: extracted.title };
+        }
         return { status: 'synced', context: extracted };
       }
       const cached = await loadLastContext();
@@ -89,7 +104,9 @@ async function forceRefreshFromZetaTab(windowId?: number): Promise<{
   }
   return { status: 'no_zeta_tab', context: null };
 }
+// #endregion
 
+// #region 메시지 라우터 & 탭 전환 자동 동기화
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'ZETA_CONTEXT_UPDATED' && message.payload) {
     const ctx = message.payload as ZetaPlotContext;
@@ -135,3 +152,4 @@ chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
     syncTabIfZeta(tabId, tab.url, tab.windowId);
   }
 });
+// #endregion

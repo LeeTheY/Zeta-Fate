@@ -1,3 +1,9 @@
+/**
+ * @file 정통 만세력 4주 8자 · 십신 · 오행 계산 엔진
+ * - 오행/십신 성향 문구 수정: ELEMENT_META / TEN_GOD_META
+ * - 출생 시각(서머타임·UTC+8:30·진태양시) 및 1899~2101 절입 시각 계산: toBirthMoment / solarTermUtc
+ * - 생년월일시 → 사주 프로필 메인 진입점: calculateSajuFromBirth
+ */
 import type {
   ElementKey,
   Pillar,
@@ -9,6 +15,7 @@ import type {
 } from '../shared/types';
 import { SOLAR_TERM_MINUTES, SOLAR_TERM_NAMES, SOLAR_TERM_START_YEAR } from './solarTerms.generated';
 
+// #region 오행 · 십신 · 천간 · 지지 메타데이터
 export const ELEMENT_ORDER: ElementKey[] = ['wood', 'fire', 'earth', 'metal', 'water'];
 
 export const ELEMENT_META: Record<
@@ -238,7 +245,9 @@ export const HIDDEN_STEMS: Record<string, string[]> = {
 };
 
 const STEM_BY_KO = new Map(STEMS.map((s) => [s.ko, s]));
+// #endregion
 
+// #region 십신 · 지장간 · 신강/신약 계산
 export function mod(n: number, m: number): number {
   if (!Number.isFinite(n) || !Number.isFinite(m) || m === 0) return 0;
   return ((n % m) + m) % m;
@@ -348,7 +357,9 @@ function sanitizeDateArgs(year: number, month: number, day: number): [number, nu
   const safeDay = Number.isFinite(day) ? Math.max(1, Math.min(31, Math.trunc(day))) : 1;
   return [safeYear, safeMonth, safeDay];
 }
+// #endregion
 
+// #region 출생 시각 보정 (서머타임 · UTC+8:30 · 진태양시) & 절입 시각
 /* ───────── 출생 시각 → 기준 시각 ─────────
  * 입력은 한국 시계 시각(KST)이다. 서머타임(1948–51·1955–60·1987–88)과 UTC+8:30 시기(1954–61)를
  * 브라우저 내장 시간대 데이터(Intl, Asia/Seoul)로 풀어 실제 UTC 순간을 구한다.
@@ -457,7 +468,9 @@ export function solarTermOnDate(year: number, month: number, day: number): strin
   }
   return null;
 }
+// #endregion
 
+// #region 4주 8자 산출 & KST 오늘의 일진
 /* ───────── 네 기둥 ───────── */
 
 function dayIndexFromDate(y: number, m: number, d: number): number {
@@ -646,3 +659,4 @@ export function getTodayPillar(date: Date = new Date()): Pillar {
   const { year, month, day } = seoulDate(date);
   return getDayPillar(year, month, day);
 }
+// #endregion

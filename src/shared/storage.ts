@@ -297,7 +297,7 @@ export function cachePlotContext(ctx: ZetaPlotContext, remember = true): Promise
 }
 
 async function writePlotCache(ctx: ZetaPlotContext, remember: boolean): Promise<void> {
-  if (!ctx || ctx.isDemo) return;
+  if (!ctx || ctx.isDemo || ctx.isCustom) return;
   if (remember) await setItem(KEYS.LAST_CONTEXT, ctx);
   if (ctx.pageType === 'plot' && ctx.characters.length > 0) {
     const cache = (await getItem<Record<string, ZetaPlotContext>>(KEYS.PLOT_CACHE)) ?? {};

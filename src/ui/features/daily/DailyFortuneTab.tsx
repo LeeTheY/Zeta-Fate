@@ -1,3 +1,10 @@
+/**
+ * @file [탭 2] 오늘의 운세 화면
+ * - 오늘의 인연 기상도(케미 온도 · 오늘의 나/캐릭터 · 풀이 근거 드로어)
+ * - 상황 이벤트 디렉터(배경 5종 × 분위기 3종 셔플 & 지시문 복사)
+ * - 3D 시크릿 이벤트 카드(FateCardDeck) & 오늘의 인연 퀘스트(3/3 완료 시 히든 대사 해금)
+ * - 캐릭터 생일 직접 입력(양력·음력·윤달) 보정 폼
+ */
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Calendar, CalendarHeart, CheckCircle2, ChevronDown, Circle, Lock, MapPin, RotateCcw, Shuffle, Sparkles, ThumbsDown, ThumbsUp, Unlock } from 'lucide-react';
 import type {
@@ -30,6 +37,7 @@ interface Props {
   onBirthFormOpened?: () => void;
 }
 
+// #region 장면 배경 프리셋 · 퀘스트 저장소 · 히든 클라이맥스 대사
 /**
  * 캐릭터가 바뀌면 상위에서 key로 다시 마운트되므로
  * 생일 보정 폼 상태가 이전 캐릭터 값으로 남지 않는다.
@@ -85,6 +93,7 @@ export function buildHiddenBonusPrompt(characterName: string, element: ElementKe
       return `*주변이 조용해진 틈을 타 ${characterName}에게만 들릴 만큼 목소리를 낮춰 속삭인다.* "방금 표정, 다 읽혔어요. 오늘 밤 끝나기 전에 나한테만 진짜 속마음 하나만 털어놔 줄래요?"`;
   }
 }
+// #endregion
 
 export const DailyFortuneTab: React.FC<Props> = ({
   character,
@@ -104,6 +113,7 @@ export const DailyFortuneTab: React.FC<Props> = ({
   const [sceneIdxByTone, setSceneIdxByTone] = useState<number[]>(() => daily.prompts.map(() => 0));
   const [showBirthForm, setShowBirthForm] = useState(openBirthForm);
   const [showWhy, setShowWhy] = useState(false);
+  // #region 퀘스트 상태 · 장면 디렉터 · 생일 보정 폼 핸들러
   const missionKey = `zeta_fate_mission_${daily.dateLabel}_${character.id}`;
   const [doneMissions, setDoneMissions] = useState<string[]>(() => loadMissionDone(missionKey));
   useEffect(() => {
@@ -206,6 +216,7 @@ export const DailyFortuneTab: React.FC<Props> = ({
     'aria-invalid': dateError?.field === field ? true : undefined,
     'aria-describedby': dateError ? errId : undefined,
   });
+  // #endregion
 
   return (
     <div className="space-y-4">
