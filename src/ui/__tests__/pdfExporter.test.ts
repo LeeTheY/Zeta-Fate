@@ -19,5 +19,12 @@ describe('Client-side PDF 1.4 Report Builder', () => {
     expect(text).toContain('/Filter /DCTDecode');
     expect(text).toContain('xref\n');
     expect(text.trimEnd().endsWith('%%EOF')).toBe(true);
+
+    // 뷰어는 startxref → xref → 객체 순서로 위치를 따라가므로 숫자가 실제 자리와 맞아야 열린다
+    const xrefAt = Number(text.match(/startxref\n(\d+)/)![1]);
+    expect(text.slice(xrefAt, xrefAt + 5)).toBe('xref\n');
+    const offsets = [...text.slice(xrefAt).matchAll(/^(\d{10}) 00000 n /gm)].map((m) => Number(m[1]));
+    expect(offsets).toHaveLength(8);
+    offsets.forEach((at, i) => expect(text.slice(at).startsWith(`${i + 1} 0 obj\n`)).toBe(true));
   });
 });

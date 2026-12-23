@@ -1,4 +1,4 @@
-import type { CompatibilityResult, DailyFortuneResult, ElementKey, SajuProfile } from '../shared/types';
+import type { CompatibilityQA, CompatibilityResult, DailyFortuneResult, ElementKey, SajuProfile } from '../shared/types';
 import type { ApproachKey } from '../engine/reactionSimulator';
 import { ELEMENT_META, ELEMENT_ORDER } from '../engine/manse';
 import { chemistryTone } from '../shared/chemistry';
@@ -132,7 +132,7 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number
       const test = line + ch;
       if (ctx.measureText(test).width > maxWidth && line) {
         lines.push(line);
-        line = ch;
+        line = ch === ' ' ? '' : ch;
       } else {
         line = test;
       }
@@ -140,6 +140,17 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number
     if (line) lines.push(line);
   }
   return lines;
+}
+
+/** 폭에 맞을 때까지 글자를 줄이고, 최소 크기에서도 넘치면 …로 줄인다 */
+function shrinkToFit(ctx: CanvasRenderingContext2D, value: string, maxWidth: number, size: number, minSize: number, weight: number) {
+  let s = size;
+  ctx.font = font(weight, s);
+  while (s > minSize && ctx.measureText(value).width > maxWidth) {
+    s -= 2;
+    ctx.font = font(weight, s);
+  }
+  return { value: fitLine(ctx, value, maxWidth, s, weight), size: s };
 }
 
 /* ───────── 리포트 디자인 ─────────
@@ -251,10 +262,16 @@ function drawLogo(ctx: CanvasRenderingContext2D, x: number, y: number, size: num
   ctx.restore();
 }
 
-function footer(ctx: CanvasRenderingContext2D, page: number, total: number, note: string) {
+interface ReportPage {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  footerNote: string;
+}
+
+function footer({ ctx, footerNote }: ReportPage, page: number, total: number) {
   ctx.fillStyle = C.line;
   ctx.fillRect(M, H - 104, W - M * 2, 2);
-  text(ctx, note, M, H - 62, { size: 18, color: C.ink3 });
+  text(ctx, fitLine(ctx, footerNote, W - M * 2 - 80, 18), M, H - 62, { size: 18, color: C.ink3 });
   text(ctx, `${page} / ${total}`, W - M, H - 62, { size: 18, weight: 700, color: C.ink3, align: 'right' });
 }
 
@@ -318,7 +335,7 @@ function drawNotice(ctx: CanvasRenderingContext2D, n: ReturnType<typeof layoutNo
   });
 }
 
-function renderReportPage1(p: ReportParams): PdfJpegPage & { noticePlaced: boolean } {
+function renderReportPage1(p: ReportParams): ReportPage & { noticePlaced: boolean } {
   const [canvas, ctx] = newPage();
   const { selfName, selfSaju, partnerName, partnerSaju, compatibility } = p;
 
@@ -328,7 +345,8 @@ function renderReportPage1(p: ReportParams): PdfJpegPage & { noticePlaced: boole
   text(ctx, '사주 궁합 리포트', M + 74, 124, { size: 17, color: C.ink3 });
   text(ctx, p.daily?.dateLabel ?? '', W - M, 108, { size: 19, weight: 600, color: C.ink3, align: 'right' });
 
-  text(ctx, `${selfName} × ${partnerName}`, M, 236, { size: 62, weight: 800 });
+  const title = shrinkToFit(ctx, `${selfName} × ${partnerName}`, W - M * 2, 62, 36, 800);
+  text(ctx, title.value, M, 236, { size: title.size, weight: 800 });
   ctx.font = font(500, 27);
   wrapLines(ctx, compatibility.headline, W - M * 2)
     .slice(0, 2)
@@ -359,8 +377,10 @@ function renderReportPage1(p: ReportParams): PdfJpegPage & { noticePlaced: boole
 
   const rx = M + 430;
   pill(ctx, compatibility.grade, rx, heroY + 56, C.primarySoft, C.primary, 22);
-  text(ctx, compatibility.plainRelationType, rx, heroY + 142, { size: 34, weight: 800 });
-  text(ctx, compatibility.relationType, rx, heroY + 182, { size: 21, color: C.ink3 });
+  const heroTextW = W - M - 28 - rx;
+  const relation = shrinkToFit(ctx, compatibility.plainRelationType, heroTextW, 34, 24, 800);
+  text(ctx, relation.value, rx, heroY + 142, { size: relation.size, weight: 800 });
+  text(ctx, fitLine(ctx, compatibility.relationType, heroTextW, 21), rx, heroY + 182, { size: 21, color: C.ink3 });
 
   const person = (name: string, saju: SajuProfile, y: number) => {
     const el = saju.dayMaster.stemElement;
@@ -368,7 +388,7 @@ function renderReportPage1(p: ReportParams): PdfJpegPage & { noticePlaced: boole
     ctx.fillStyle = `${elColor(el)}22`;
     ctx.fill();
     drawIconArt(ctx, ELEMENT_ART[el], rx + 8, y + 8, 60, elColor(el));
-    text(ctx, name, rx + 96, y + 34, { size: 25, weight: 800 });
+    text(ctx, fitLine(ctx, name, heroTextW - 96, 25, 800), rx + 96, y + 34, { size: 25, weight: 800 });
     text(
       ctx,
       `${ELEMENT_META[el].plainName} · ${saju.dayMaster.stem}${saju.dayMaster.branch}(${saju.dayMaster.stemHanja}${saju.dayMaster.branchHanja})일주`,
@@ -409,8 +429,10 @@ function renderReportPage1(p: ReportParams): PdfJpegPage & { noticePlaced: boole
   y += 208 + 74;
   sectionTitle(ctx, '점수가 이렇게 나왔어요', y, '평궁합 50점에서 더하고 뺀 내역');
   y += 30;
-  const rows = compatibility.scoreBreakdown.slice(0, 8);
-  const rowH = 74;
+  const rows = compatibility.scoreBreakdown;
+  // 이유가 많으면 줄 높이를 줄여 꼬리말 위에서 끝내고, 두 줄이 안 들어가면 이름과 설명을 한 줄에 둔다
+  const rowH = Math.min(74, Math.floor((H - 128 - y - 16) / rows.length));
+  const twoLines = rowH >= 62;
   card(ctx, M, y, W - M * 2, rows.length * rowH + 16, 28);
   rows.forEach((row, idx) => {
     const ry = y + 8 + idx * rowH;
@@ -418,17 +440,19 @@ function renderReportPage1(p: ReportParams): PdfJpegPage & { noticePlaced: boole
       ctx.fillStyle = C.line;
       ctx.fillRect(M + 28, ry, W - M * 2 - 56, 1.5);
     }
-    text(ctx, row.label, M + 32, ry + 32, { size: 22, weight: 700 });
-    ctx.font = font(400, 18);
-    const reason = wrapLines(ctx, row.reason, W - M * 2 - 220)[0] ?? '';
-    text(ctx, reason, M + 32, ry + 58, { size: 18, color: C.ink3 });
+    const labelY = twoLines ? ry + rowH * 0.43 : ry + rowH / 2 + 8;
+    text(ctx, row.label, M + 32, labelY, { size: 22, weight: 700 });
+    ctx.font = font(700, 22);
+    const reasonX = twoLines ? M + 32 : M + 48 + ctx.measureText(row.label).width;
+    const reason = fitLine(ctx, row.reason, W - M - 128 - reasonX, 18);
+    text(ctx, reason, reasonX, twoLines ? ry + rowH * 0.78 : labelY, { size: 18, color: C.ink3 });
     const isBase = idx === 0;
     const label = isBase ? `평 ${row.delta}` : row.delta > 0 ? `+${row.delta}` : `${row.delta}`;
     pill(
       ctx,
       label,
       W - M - 28,
-      ry + 18,
+      ry + rowH / 2 - 19,
       isBase ? '#F1EFF7' : row.delta > 0 ? C.plusBg : C.minusBg,
       isBase ? C.ink2 : row.delta > 0 ? C.plus : C.minus,
       20,
@@ -456,27 +480,67 @@ function renderReportPage1(p: ReportParams): PdfJpegPage & { noticePlaced: boole
       const bx = M + i * (colW + 24);
       card(ctx, bx, y, colW, roleH, 26, C.primarySoft);
       drawIconArt(ctx, ELEMENT_ART[r.el], bx + 24, y + 24, 52, elColor(r.el));
-      text(ctx, r.who, bx + 92, y + 44, { size: 19, color: C.ink3 });
+      text(ctx, fitLine(ctx, r.who, colW - 116, 19), bx + 92, y + 44, { size: 19, color: C.ink3 });
       text(ctx, r.god.roleTitle, bx + 92, y + 78, { size: 24, weight: 800 });
       text(ctx, `${r.god.name}(${r.god.hanja})`, bx + 92, y + 108, { size: 18, color: C.ink2 });
     });
   }
 
-  footer(ctx, 1, 2, `재미로 보는 사주 해석이에요 · ${partnerName}: ${SOURCE_NOTE[partnerSaju.source]} 기준 · 제타 인연록`);
-  return { bytes: dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.93)), width: W, height: H, noticePlaced };
+  return {
+    canvas,
+    ctx,
+    noticePlaced,
+    footerNote: `재미로 보는 사주 해석이에요 · ${partnerName}: ${SOURCE_NOTE[partnerSaju.source]} 기준 · 제타 인연록`,
+  };
 }
 
-function renderReportPage2(p: ReportParams, withNotice: boolean): PdfJpegPage {
+/** 답변을 자르지 않고 bottom까지 들어가는 만큼만 그린 뒤, 남은 항목을 돌려준다 */
+function drawQa(ctx: CanvasRenderingContext2D, items: CompatibilityQA[], top: number, bottom: number): CompatibilityQA[] {
+  let y = top;
+  for (const [i, qa] of items.entries()) {
+    ctx.font = font(400, 21);
+    const ans = wrapLines(ctx, qa.answer, W - M * 2 - 70);
+    const need = 64 + ans.length * 32;
+    if (y + need > bottom) return items.slice(i);
+    ctx.beginPath();
+    ctx.arc(M + 18, y + 38, 18, 0, Math.PI * 2);
+    ctx.fillStyle = C.primary;
+    ctx.fill();
+    text(ctx, 'Q', M + 18, y + 45, { size: 19, weight: 800, color: '#FFFFFF', align: 'center' });
+    const question = shrinkToFit(ctx, qa.question, W - M * 2 - 52, 23, 16, 700);
+    text(ctx, question.value, M + 52, y + 46, { size: question.size, weight: 700 });
+    ans.forEach((l, j) => text(ctx, l, M + 52, y + 84 + j * 32, { size: 21, color: C.ink2 }));
+    y += need + 8;
+  }
+  return [];
+}
+
+function drawPageHeader(ctx: CanvasRenderingContext2D, { selfName, partnerName }: ReportParams) {
+  drawLogo(ctx, M, 64, 44);
+  text(ctx, fitLine(ctx, `${selfName} × ${partnerName}`, W - M * 2 - 260, 24, 800), M + 60, 96, { size: 24, weight: 800 });
+  text(ctx, '사주 궁합 리포트', W - M, 96, { size: 19, color: C.ink3, align: 'right' });
+}
+
+const LAST_FOOTER = 'zeta-ai.io · 제타 인연록 (Zeta Fate) · 결과는 같은 날 같은 입력이면 항상 같아요';
+
+/** 2쪽에 다 들어가지 않은 Q&A를 이어 싣는 쪽 */
+function renderQaPage(p: ReportParams, items: CompatibilityQA[]): ReportPage {
+  const [canvas, ctx] = newPage();
+  drawPageHeader(ctx, p);
+  sectionTitle(ctx, '궁합 Q&A (이어서)', 196);
+  drawQa(ctx, items, 218, H - 128);
+  return { canvas, ctx, footerNote: LAST_FOOTER };
+}
+
+function renderReportPage2(p: ReportParams, withNotice: boolean): ReportPage & { restQa: CompatibilityQA[] } {
   const [canvas, ctx] = newPage();
   const { selfName, selfSaju, partnerName, partnerSaju, compatibility, daily, bestLine } = p;
 
-  drawLogo(ctx, M, 64, 44);
-  text(ctx, `${selfName} × ${partnerName}`, M + 60, 96, { size: 24, weight: 800 });
-  text(ctx, '사주 궁합 리포트', W - M, 96, { size: 19, color: C.ink3, align: 'right' });
+  drawPageHeader(ctx, p);
 
   // 오행 비교: 가운데 스티커, 왼쪽은 나, 오른쪽은 상대
   let y = 196;
-  sectionTitle(ctx, '오행 밸런스', y, `${selfName}  ←  기운 개수  →  ${partnerName}`);
+  sectionTitle(ctx, '오행 밸런스', y, fitLine(ctx, `${selfName}  ←  기운 개수  →  ${partnerName}`, W - M * 2 - 240, 19));
   y += 30;
   const rowH = 70;
   card(ctx, M, y, W - M * 2, ELEMENT_ORDER.length * rowH + 28, 28);
@@ -540,20 +604,7 @@ function renderReportPage2(p: ReportParams, withNotice: boolean): PdfJpegPage {
   const DAILY_TITLE_Y = NOTICE_TOP - 40 - DAILY_CARD_H - 30;
   sectionTitle(ctx, '궁합 Q&A', y);
   y += 22;
-  compatibility.qaItems.forEach((qa) => {
-    ctx.font = font(400, 21);
-    const ans = wrapLines(ctx, qa.answer, W - M * 2 - 70).slice(0, 3);
-    const need = 64 + ans.length * 32;
-    if (y + need > (daily ? DAILY_TITLE_Y - 40 : NOTICE_TOP - 40)) return;
-    ctx.beginPath();
-    ctx.arc(M + 18, y + 38, 18, 0, Math.PI * 2);
-    ctx.fillStyle = C.primary;
-    ctx.fill();
-    text(ctx, 'Q', M + 18, y + 45, { size: 19, weight: 800, color: '#FFFFFF', align: 'center' });
-    text(ctx, qa.question, M + 52, y + 46, { size: 23, weight: 700 });
-    ans.forEach((l, i) => text(ctx, l, M + 52, y + 84 + i * 32, { size: 21, color: C.ink2 }));
-    y += need + 8;
-  });
+  const restQa = drawQa(ctx, compatibility.qaItems, y, daily ? DAILY_TITLE_Y - 40 : NOTICE_TOP - 40);
 
   // 오늘의 케미
   if (daily) {
@@ -603,8 +654,7 @@ function renderReportPage2(p: ReportParams, withNotice: boolean): PdfJpegPage {
   }
 
   if (withNotice) drawNotice(ctx, notice, NOTICE_TOP);
-  footer(ctx, 2, 2, 'zeta-ai.io · 제타 인연록 (Zeta Fate) · 결과는 같은 날 같은 입력이면 항상 같아요');
-  return { bytes: dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.93)), width: W, height: H };
+  return { canvas, ctx, restQa, footerNote: LAST_FOOTER };
 }
 
 export async function exportSajuReportPdf(params: ReportParams): Promise<void> {
@@ -617,7 +667,13 @@ export async function exportSajuReportPdf(params: ReportParams): Promise<void> {
   }
   const page1 = renderReportPage1(params);
   const page2 = renderReportPage2(params, !page1.noticePlaced);
-  const pdfBytes = buildPdfFromJpegPages([page1, page2]);
+  const pages: ReportPage[] = [page1, page2];
+  if (page2.restQa.length) pages.push(renderQaPage(params, page2.restQa));
+  // 전체 쪽수는 다 그려 봐야 알 수 있어 꼬리말은 마지막에 넣는다
+  pages.forEach((page, i) => footer(page, i + 1, pages.length));
+  const pdfBytes = buildPdfFromJpegPages(
+    pages.map(({ canvas }) => ({ bytes: dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.93)), width: W, height: H }))
+  );
   const copy = new Uint8Array(pdfBytes.length);
   copy.set(pdfBytes);
   const blob = new Blob([copy.buffer], { type: 'application/pdf' });
