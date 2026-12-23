@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, Crown, Edit3, ExternalLink, Trash2, X } from 'lucide-react';
+import { formatLunar } from '../../../engine/lunar';
 import type { ElementKey, HistoryEntry, Pillar, SajuProfile, UserBirthInput } from '../../../shared/types';
 import { ELEMENT_META, ELEMENT_ORDER } from '../../../engine/manse';
 import { isTensionGrade, sortHistory, type HistorySort } from '../../../shared/history';
@@ -80,6 +81,7 @@ export const MySajuHistoryTab: React.FC<Props> = ({
           <div className="min-w-0">
             <p className="tabular-nums text-xs text-fg-3">
               {userInput.name} · {userSaju.birthLabel}
+              {userInput.lunar && ` · ${formatLunar(userInput.lunar)}`}
             </p>
             <h2 id="my-title" className="mt-0.5 text-title font-bold text-fg">
               {userSaju.archetypeTitle}

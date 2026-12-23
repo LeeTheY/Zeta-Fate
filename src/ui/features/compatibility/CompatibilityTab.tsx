@@ -344,7 +344,7 @@ export const CompatibilityTab: React.FC<Props> = ({
                   <p className="mt-1.5 text-micro text-fg-4">
                     인식된 정보:
                     {partnerChar.parsedBirth
-                      ? ` 생일 ${partnerChar.parsedBirth.year ? `${partnerChar.parsedBirth.year}.` : ''}${partnerChar.parsedBirth.month}.${partnerChar.parsedBirth.day}`
+                      ? ` 생일 ${partnerChar.parsedBirth.lunar ? '음력 ' : ''}${partnerChar.parsedBirth.year ? `${partnerChar.parsedBirth.year}.` : ''}${partnerChar.parsedBirth.leap ? '윤' : ''}${partnerChar.parsedBirth.month}.${partnerChar.parsedBirth.day}`
                       : ''}
                     {partnerChar.parsedAge ? ` · 나이 ${partnerChar.parsedAge}세` : ''}
                   </p>

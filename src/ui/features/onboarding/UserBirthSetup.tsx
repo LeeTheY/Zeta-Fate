@@ -3,6 +3,7 @@ import { Lock } from 'lucide-react';
 import type { UserBirthInput } from '../../../shared/types';
 import { getDefaultAdultBirth, MIN_BIRTH_YEAR, validateBirthInput } from '../../../shared/birthValidation';
 import { seoulDate } from '../../../engine/manse';
+import { CalendarTypeField, isLeapSelected, type CalendarType } from '../../components/CalendarTypeField';
 import { WheelPicker, type WheelOption } from '../../components/WheelPicker';
 import { ZetaSajuLogo } from '../../components/SajuIcons';
 
@@ -39,9 +40,12 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
   const id = useId();
   const defaultBirth = useMemo(() => getDefaultAdultBirth(), []);
   const [name, setName] = useState(initial?.name ?? '');
-  const [year, setYear] = useState(String(initial?.year ?? defaultBirth.year));
-  const [month, setMonth] = useState(String(initial?.month ?? defaultBirth.month));
-  const [day, setDay] = useState(String(initial?.day ?? defaultBirth.day));
+  // 음력으로 입력했던 생일은 입력한 그대로 보여 준다
+  const typed = initial?.lunar ?? initial;
+  const [calendar, setCalendar] = useState<CalendarType>({ lunar: Boolean(initial?.lunar), leap: Boolean(initial?.lunar?.leap) });
+  const [year, setYear] = useState(String(typed?.year ?? defaultBirth.year));
+  const [month, setMonth] = useState(String(typed?.month ?? defaultBirth.month));
+  const [day, setDay] = useState(String(typed?.day ?? defaultBirth.day));
   const [hourStr, setHourStr] = useState(
     initial?.hour !== null && initial?.hour !== undefined ? String(initial.hour) : ''
   );
@@ -78,7 +82,12 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
       document.getElementById(`${id}-name`)?.focus();
       return;
     }
-    const res = validateBirthInput({ year, month, day });
+    const res = validateBirthInput(
+      { year, month, day },
+      undefined,
+      undefined,
+      calendar.lunar ? { leap: isLeapSelected(calendar, year, month) } : undefined
+    );
     if (!res.ok) {
       setError({ field: res.field, message: res.message });
       document.getElementById(`${id}-${res.field}-input`)?.focus();
@@ -98,6 +107,7 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
       hour: parsedHour,
       minute: parsedHour !== null ? parsedMinute : undefined,
       solarTimeCorrection: parsedHour !== null ? solarTimeCorrection : undefined,
+      lunar: res.lunar,
     });
   };
 
@@ -106,7 +116,7 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
   const years = useMemo(() => range(MIN_BIRTH_YEAR, thisYear, '년'), [thisYear]);
   const numericYear = /^\d{4}$/.test(year) ? Number(year) : defaultBirth.year;
   const numericMonth = /^\d{1,2}$/.test(month) && Number(month) >= 1 && Number(month) <= 12 ? Number(month) : defaultBirth.month;
-  const dayCount = new Date(numericYear, numericMonth, 0).getDate();
+  const dayCount = calendar.lunar ? 30 : new Date(numericYear, numericMonth, 0).getDate();
   const days = useMemo(() => range(1, dayCount, '일'), [dayCount]);
 
   const toWheelValue = (field: DateField, raw: string): number | null => {
@@ -195,8 +205,20 @@ export const UserBirthSetup: React.FC<Props> = ({ initial, onSave, onCancel }) =
 
         <fieldset>
           <legend className="mb-1.5 block text-xs font-medium text-fg-2">
-            양력 생년월일 <span className="font-normal text-fg-4">(직접 입력하거나 다이얼을 돌리세요)</span>
+            생년월일 <span className="font-normal text-fg-4">(직접 입력하거나 다이얼을 돌리세요)</span>
           </legend>
+          <div className="mb-2">
+            <CalendarTypeField
+              value={calendar}
+              onChange={(v) => {
+                setCalendar(v);
+                setError(null);
+              }}
+              year={year}
+              month={month}
+              day={day}
+            />
+          </div>
           <div className="grid grid-cols-[1.3fr_1fr_1fr] gap-2">
             {dial('year', '연도', year, setYear, years, 4, String(defaultBirth.year))}
             {dial('month', '월', month, setMonth, MONTHS, 2, String(defaultBirth.month))}

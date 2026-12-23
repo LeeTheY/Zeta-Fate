@@ -20,6 +20,7 @@ import {
   BRANCHES,
   TEN_GOD_META,
 } from './manse';
+import { formatLunar, lunarToSolar } from './lunar';
 
 const TRAIT_KEYWORDS: Record<ElementKey, string[]> = {
   wood: [
@@ -62,12 +63,12 @@ export function hashString(input: string): number {
   return hash >>> 0;
 }
 
-const BIRTH_LABEL = '(?:생년월일|생일|출생일?|탄생일|birthday|b-?day|\\bbd)\\s*(?:은|는|이)?\\s*[:|：(\\-]?\\s*';
+const BIRTH_LABEL = '(?:생년월일|생일|출생일?|탄생일|birthday|b-?day|\\bbd)\\s*(?:은|는|이)?\\s*[:|：(\\-]?\\s*(?:[음양]력?(?:으로)?\\s*[.):]*\\s*)?';
 const Y4 = '(?<!\\d)((?:19|20)\\d{2})';
 const Y2 = '(?<!\\d)(\\d{2})';
 const MM = '(1[0-2]|0?[1-9])';
 const DD = '(3[01]|[12]\\d|0?[1-9])(?!\\d)';
-const MONTH_DAY = `${MM}\\s*[월.\\-/]\\s*${DD}\\s*일?`;
+const MONTH_DAY = `(?:윤달?\\s*)?${MM}\\s*[월.\\-/]\\s*${DD}\\s*일?`;
 const BORN_SUFFIX = '\\s*(?:에\\s*)?(?:생(?!각|활|명)|출생|태어|이?\\s*생일)';
 
 /**
@@ -83,23 +84,41 @@ const BIRTH_PATTERNS: Array<{ re: RegExp; hasYear: boolean }> = [
   { re: new RegExp(`${BIRTH_LABEL}(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])(?!\\d)`, 'i'), hasYear: false },
   { re: new RegExp(`${Y4}\\s*[년.\\-/]\\s*${MONTH_DAY}${BORN_SUFFIX}`), hasYear: true },
   { re: new RegExp(`${Y2}\\s*[년.\\-/]\\s*${MONTH_DAY}${BORN_SUFFIX}`), hasYear: true },
-  { re: new RegExp(`(?<!\\d)${MM}\\s*월\\s*${DD}\\s*일${BORN_SUFFIX}`), hasYear: false },
-  { re: new RegExp(`(?:^|[/|,·•(\\[])\\s*${Y4}\\s*[년.\\-/]\\s*${MONTH_DAY}\\s*(?:$|[/|,·•)\\]])`), hasYear: true },
+  { re: new RegExp(`(?<!\\d)(?:윤달?\\s*)?${MM}\\s*월\\s*${DD}\\s*일${BORN_SUFFIX}`), hasYear: false },
+  { re: new RegExp(`(?:^|[/|,·•(\\[])\\s*(?:[음양]력\\s*)?${Y4}\\s*[년.\\-/]\\s*${MONTH_DAY}\\s*(?:$|[/|,·•)\\]])`), hasYear: true },
 ];
 
-/** 자유 텍스트에서 생년월일 또는 월/일 추출 (한국어·영문 표기 대응 + 날짜 유효성 검증) */
+/** 두 자리 연도는 30 이상이면 1900년대로 본다 */
+const toFullYear = (s: string) => (s.length === 4 ? Number(s) : Number(s) >= 30 ? 1900 + Number(s) : 2000 + Number(s));
+
+/** 날짜 앞뒤의 음력 표시. "3월 5일 (음력 2월 7일)"처럼 뒤에 음력 날짜가 따로 있으면 앞 날짜는 양력이다 */
+function isLunarMatch(text: string, m: RegExpMatchArray): boolean {
+  if (/양/.test(m[0])) return false;
+  return (
+    /음/.test(m[0]) ||
+    /음력\s*$/.test(text.slice(0, m.index)) ||
+    /^\s*(?:[([]?\s*음력(?!\s*(?:윤|\d))|[([]\s*음\s*[)\]])/.test(text.slice(m.index! + m[0].length))
+  );
+}
+
+/** 자유 텍스트에서 생년월일 또는 월/일 추출 (음력 표시 인식, 한국어·영문 표기 대응 + 날짜 유효성 검증) */
 export function parseBirthFromText(rawText: string): ParsedBirth | undefined {
   const text = (rawText ?? '').slice(0, 4000);
   for (const { re, hasYear } of BIRTH_PATTERNS) {
     const m = text.match(re);
     if (!m) continue;
     const [month, day] = m.slice(hasYear ? 2 : 1).map(Number);
+    if (isLunarMatch(text, m)) {
+      const leap = m[0].includes('윤');
+      const y = hasYear ? toFullYear(m[1]) : undefined;
+      if (y ? !lunarToSolar(y, month, day, leap) : month > 12 || day > 30) continue;
+      return { ...(y && { year: y }), month, day, lunar: true, ...(leap && { leap }) };
+    }
     if (!hasYear) {
       if (isValidSolarDate(2000, month, day)) return { month, day };
       continue;
     }
-    const y = Number(m[1]);
-    const year = m[1].length === 4 ? y : y >= 30 ? 1900 + y : 2000 + y;
+    const year = toFullYear(m[1]);
     if (isValidSolarDate(year, month, day)) return { year, month, day };
   }
   return undefined;
@@ -165,6 +184,9 @@ const ELEMENT_BRANCH_INDICES: Record<ElementKey, number[]> = {
   water: [0, 11],
 };
 
+const dotDate = (d: { year: number; month: number; day: number }) =>
+  `${d.year}.${String(d.month).padStart(2, '0')}.${String(d.day).padStart(2, '0')}`;
+
 /**
  * 3단계 우선순위(직접 설정 > 프로필 생일 > 기질 추론)로 캐릭터 사주 생성
  */
@@ -200,7 +222,9 @@ export function buildCharacterSaju(params: {
       month: override.month,
       day: override.day,
       source: 'user_override',
-      birthLabel: `${override.year}.${String(override.month).padStart(2, '0')}.${String(override.day).padStart(2, '0')} (직접 설정)`,
+      birthLabel: override.lunar
+        ? `${formatLunar(override.lunar)} (양력 ${dotDate(override)} · 직접 설정)`
+        : `${dotDate(override)} (직접 설정)`,
     });
   }
 
@@ -218,7 +242,27 @@ export function buildCharacterSaju(params: {
     parseAgeFromText(characterOwnText) ??
     (hasOwnDesc ? undefined : parseAgeFromText(sharedPlotText));
 
-  if (parsedBirth && isValidSolarDate(parsedBirth.year ?? 2000, parsedBirth.month, parsedBirth.day)) {
+  if (parsedBirth?.lunar) {
+    const { month, day, leap = false } = parsedBirth;
+    const year = parsedBirth.year ?? (parsedAge ? referenceYear - parsedAge : sameAgeYear);
+    // 연도를 추정했으면 그해에 윤달이나 30일이 없을 수 있다: 평달, 그다음 하루 앞날로 계산하고 라벨에 밝힌다
+    const used = [
+      { year, month, day, leap },
+      { year, month, day, leap: false },
+      { year, month, day: day - 1, leap: false },
+    ].find((d) => lunarToSolar(d.year, d.month, d.day, d.leap));
+    const solar = used && lunarToSolar(used.year, used.month, used.day, used.leap);
+    if (used && solar && isValidSolarDate(solar.year, solar.month, solar.day)) {
+      const basis = parsedBirth.year ? '' : parsedAge ? ` · ${parsedAge}세 기준` : ' · 나이 정보 없음 · 나와 동갑으로 계산';
+      return calculateSajuFromBirth({
+        ...solar,
+        source: 'profile_birth',
+        birthLabel: `${formatLunar(used)} (양력 ${dotDate(solar)}${basis})`,
+      });
+    }
+  }
+
+  if (parsedBirth && !parsedBirth.lunar && isValidSolarDate(parsedBirth.year ?? 2000, parsedBirth.month, parsedBirth.day)) {
     // 연도가 없으면 나이로, 나이도 없으면 사용자와 동갑으로 계산한다
     const sameAge = !parsedBirth.year && !parsedAge;
     const inferredYear = parsedBirth.year ?? (parsedAge ? referenceYear - parsedAge : sameAgeYear);
