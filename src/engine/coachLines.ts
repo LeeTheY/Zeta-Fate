@@ -40,7 +40,10 @@ export function detectCue(lastPartnerText: string | undefined): PartnerCue {
   if (!lastPartnerText) return 'neutral';
   const tail = lastPartnerText.slice(-220);
   // 차가운 신호는 어디에 있든 먼저 (가장 조심해야 하는 순간). 나머지는 가장 마지막에 나온 신호 = 지금 순간
-  if (CUE_WORDS.cold.test(tail)) return 'cold';
+  // 단, '귀찮은 기색 없이'·'짜증 낸 건 아니에요'처럼 바로 뒤에서 부정하면 뺀다
+  for (const m of tail.matchAll(new RegExp(CUE_WORDS.cold.source, 'gm'))) {
+    if (!/^[^.!?"”*]{0,8}(?:없이|없는|아니|않)/.test(tail.slice(m.index + m[0].length))) return 'cold';
+  }
   let latest: { cue: PartnerCue; at: number } | null = null;
   for (const cue of ['flustered', 'open', 'tease'] as const) {
     const g = new RegExp(CUE_WORDS[cue].source, 'g');
